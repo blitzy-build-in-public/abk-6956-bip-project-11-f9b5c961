@@ -54,8 +54,8 @@ Every API failure uses one envelope, `{"error": {"code": ..., "message": ...}}`,
 map naming each invalid field, and one of eleven codes: `invalid_json` 400, `invalid_field` 400,
 `validation_failed` 400, `invalid_parameter` 400, `invalid_id` 400, `not_found` 404, `duplicate` 409,
 `payload_too_large` 413, `method_not_allowed` 405 (with an `Allow` header), `storage_error` 500,
-`internal_error` 500. An unknown `/api/*` path, and a path under `/assets/` that is not one of those two
-files, return the JSON `not_found` envelope; any other unknown path returns a plain-text 404.
+`internal_error` 500. An unknown `/api/*` path, and a single-segment `/assets/<name>` that is not `app.js`
+or `styles.css`, return the JSON `not_found` envelope; every other unknown path is a plain-text 404.
 
 ## Validation
 
