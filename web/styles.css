@@ -1,0 +1,299 @@
+/* Presentation for the employee register. The custom-property block below is the single
+   source of colour, spacing, radius and layer values; every rule here reads from it. */
+:root {
+  --color-bg: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-text: #18202b;
+  --color-muted: #5b6675;
+  --color-border: #d4dae3;
+  --color-border-strong: #b7c0cc;
+  --color-accent: #1f5fd0;
+  --color-accent-strong: #1a4fae;
+  --color-accent-text: #ffffff;
+  --color-accent-soft: #e8f0fd;
+  --color-danger: #b3261e;
+  --color-danger-strong: #8f1e18;
+  --color-danger-bg: #fdeceb;
+  --color-success: #1c7a4a;
+  --color-overlay: rgba(16, 24, 36, 0.45);
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --z-banner: 10;
+  --z-toast: 20;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow-card: 0 1px 2px rgba(16, 24, 36, 0.1), 0 8px 24px rgba(16, 24, 36, 0.1);
+}
+
+/* Base */
+*, *::before, *::after { box-sizing: border-box; }
+
+/* Some elements below set a display value, so this rule has to outrank them or the
+   hidden attribute the client toggles on them would stop working. */
+[hidden] { display: none; }
+
+body {
+  margin: 0;
+  padding: var(--space-5);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+header, main { max-width: 80rem; margin-inline: auto; }
+h1 { margin: 0; font-size: 1.375rem; line-height: 1.25; }
+h2 { margin: 0 0 var(--space-4); font-size: 1.0625rem; line-height: 1.25; }
+button, input, select { font: inherit; color: inherit; }
+
+button {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background-color: var(--color-bg); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+:where(button, input, select, a):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+:where(button, input, select, a):focus:not(:focus-visible) { outline: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  button, #employee-rows tr {
+    transition: background-color 150ms ease-out, border-color 150ms ease-out;
+  }
+}
+
+/* Keeps the live region announced while invisible: display: none would drop it from
+   the accessibility tree and silence every status message. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* Header */
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  margin-block-end: var(--space-5);
+}
+#record-count, #busy { margin: 0; color: var(--color-muted); font-size: 0.875rem; }
+#busy { font-size: 0.8125rem; font-style: italic; }
+#add-employee, #detail-edit, #edit-submit {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+#add-employee:hover:not(:disabled), #detail-edit:hover:not(:disabled),
+#edit-submit:hover:not(:disabled) {
+  border-color: var(--color-accent-strong);
+  background-color: var(--color-accent-strong);
+}
+#add-employee { margin-inline-start: auto; padding-inline: var(--space-4); border-radius: var(--radius-md); }
+
+/* Toolbar */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+.field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.toolbar .field:first-child { flex: 1 1 18rem; }
+.toolbar .field > label {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.field input, .field select {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+}
+.field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--color-danger); }
+
+/* Table */
+#employee-table { width: 100%; border-collapse: collapse; background-color: var(--color-surface); }
+#employee-table th, #employee-table td {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+#employee-table thead th {
+  background-color: var(--color-bg);
+  border-block-end: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+/* The sort control is a text button so the column still reads as a heading, and the
+   direction glyph is decoration this sheet adds, never record data. */
+#employee-table thead th button[data-sort] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+}
+#employee-table thead th button[data-sort]:hover { background: none; color: var(--color-text); }
+th[aria-sort="ascending"] button::after { content: "\25B2"; }
+th[aria-sort="descending"] button::after { content: "\25BC"; }
+#employee-table th:nth-child(5), #employee-table td:nth-child(5) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+#employee-rows tr { cursor: pointer; }
+#employee-rows tr:hover { background-color: var(--color-accent-soft); }
+#employee-rows tr.is-selected { background-color: var(--color-accent-soft); }
+#employee-rows tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-accent); }
+#employee-rows tr:last-child td { border-block-end: 0; }
+#employee-rows[aria-busy="true"] { opacity: 0.6; }
+#employee-rows td.actions { white-space: nowrap; text-align: end; }
+/* Text buttons separated by their own padding: the cell needs no wrapper element. */
+#employee-rows td.actions button {
+  padding: var(--space-1) var(--space-2);
+  border-color: transparent;
+  background: none;
+  color: var(--color-accent);
+  font-size: 0.8125rem;
+}
+#employee-rows td.actions button:hover:not(:disabled) {
+  border-color: var(--color-border);
+  background-color: var(--color-surface);
+}
+#employee-rows tr.empty-row, #employee-rows tr.empty-row:hover { cursor: default; background-color: transparent; }
+#employee-rows tr.empty-row td { padding-block: var(--space-6); color: var(--color-muted); text-align: center; }
+#employee-rows tr.empty-row button { margin-inline-start: var(--space-2); }
+/* Detail panel */
+#detail-panel {
+  margin-block-start: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+#detail-body {
+  display: grid;
+  grid-template-columns: minmax(7rem, 12rem) 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+#detail-body dt { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
+#detail-body dd { margin: 0; overflow-wrap: break-word; }
+
+/* Dialogs stack in the browser's top layer: no z-index and no overlay element. */
+dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-card);
+}
+dialog::backdrop { background-color: var(--color-overlay); }
+dialog .actions { justify-content: flex-end; }
+#delete-dialog { width: min(26rem, calc(100vw - 2rem)); }
+#delete-dialog-text { margin: 0 0 var(--space-5); overflow-wrap: break-word; }
+#edit-form { display: grid; gap: var(--space-3); }
+#edit-form .field > label { font-size: 0.875rem; font-weight: 600; }
+.req { color: var(--color-muted); font-size: 0.8125rem; }
+.field-error { margin: 0; color: var(--color-danger); font-size: 0.8125rem; }
+#form-message {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+#delete-confirm {
+  border-color: var(--color-danger);
+  background-color: var(--color-danger);
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+#delete-confirm:hover:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
+/* A persistent alert that stays until Retry or a reload, unlike the transient
+   toasts; its layer keeps it above the table and below the toast region. */
+#error-banner:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger);
+  position: relative;
+  z-index: var(--z-banner);
+  overflow-wrap: break-word;
+}
+#retry { border-color: var(--color-danger); color: var(--color-danger); font-weight: 600; }
+#toasts {
+  position: fixed;
+  inset-block-end: var(--space-4);
+  inset-inline-end: var(--space-4);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.toast {
+  max-width: 20rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-start: 3px solid var(--color-success);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  font-size: 0.875rem;
+  overflow-wrap: break-word;
+}
+@media (max-width: 44rem) {
+  body { padding: var(--space-4); }
+  /* The eight-column table scrolls inside the page rather than widening the document. */
+  main { overflow-x: auto; }
+  .toolbar .field { flex: 1 1 100%; }
+  #detail-body { grid-template-columns: 1fr; gap: var(--space-1); }
+}
+
