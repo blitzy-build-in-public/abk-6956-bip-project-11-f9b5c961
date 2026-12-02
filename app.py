@@ -121,15 +121,15 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str):
         """Handle one request, write one response and log one line for it."""
-        if not self.request_version.startswith("HTTP/1."):
-            self.request_version = "HTTP/1.0"  # so the refusal carries its headers
-            return self.send_error(400, "Bad request version")
         self._dispatched = True
         started = datetime.now()
         self._sent_status = None
         path = self.path  # the target as sent, until urlsplit parses it below
         status = None
         try:
+            if not self.request_version.startswith("HTTP/1."):
+                self.request_version = "HTTP/1.0"  # so the refusal carries its headers
+                return self.send_error(400, "Bad request version")
             try:
                 parts = urlsplit(self.path)
             except ValueError:  # a target no parser accepts matches no route

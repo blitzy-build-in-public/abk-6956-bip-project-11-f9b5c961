@@ -198,10 +198,11 @@ def _hire_date_value(payload, errors) -> str | None:
 
 
 def _resolve_status(payload, current_record, errors) -> str | None:
-    """Return the effective status: sent value, else the stored one, else active."""
-    value = payload.get("status")
-    if value is None:
+    """Return the effective status: an absent key keeps the stored one, else active.
+    A present value must be exactly ``active`` or ``inactive``, a ``null`` included."""
+    if "status" not in payload:
         return current_record["status"] if current_record is not None else "active"
+    value = payload["status"]
     if isinstance(value, str):
         value = value.strip()
     if value not in STATUS_VALUES:
