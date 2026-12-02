@@ -20,6 +20,8 @@
     salary: "Salary is required", hire_date: "Hire date is required",
   };
 
+  const STATUS_LABELS = { active: "Active", inactive: "Inactive" };  // what both selects label these two values
+
   // The twelve record fields in serialization order, labelled for the detail panel.
   const DETAIL_FIELDS = [
     ["id", "Id"], ["employee_code", "Employee code"], ["first_name", "First name"],
@@ -36,22 +38,20 @@
     loading: false, bannerError: null, formError: null,
   };
 
-  // Only the newest list request may write the state, so a stale answer cannot repaint.
-  let loadSequence = 0;
+  let loadSequence = 0;  // only the newest list request may paint; a stale answer is dropped
 
-  // Held here so a toolbar reset can cancel the request a keystroke scheduled.
-  const runSearch = debounce(() => {
+  const runSearch = debounce(() => {  // held so a toolbar reset can cancel a scheduled search
     state.filters.search = byId("search").value.trim();
     load();
   }, SEARCH_DEBOUNCE_MS);
 
   let departmentSignature = null;
+  let renderedEmployees = null;  // the row set on screen; an unchanged set is never rebuilt
+  let revealDetail = false;
 
-  // A counter, not a flag: the busy indicator stays up until the last call settles.
-  let requestsInFlight = 0;
+  let requestsInFlight = 0;  // a counter, not a flag: busy stays until the last call settles
 
-  // Identifies the save a response belongs to, so a late answer cannot move a dialog.
-  let editorSaveToken = 0;
+  let editorSaveToken = 0;  // a late save answer must not move a dialog a newer save owns
 
   function setBusy(delta) {
     requestsInFlight += delta;
@@ -61,7 +61,7 @@
   const byId = (id) => document.getElementById(id);
   const fieldInput = (name) => byId(`f-${name}`);
   const errorSlot = (name) => byId(`err-${name}`);
-  const select = (record) => { state.selectedId = record.id; render(); };
+  const select = (record) => { revealDetail = byId("detail-panel").hidden; state.selectedId = record.id; render(); };
 
   function debounce(fn, ms) {
     let timer = null;
@@ -73,14 +73,12 @@
       }, ms);
     };
     debounced.cancel = () => { clearTimeout(timer); timer = null; };
-    // True while a keystroke's timer is armed: the field holds text newer than state.
-    debounced.pending = () => timer !== null;
+    debounced.pending = () => timer !== null;  // a keystroke holds text newer than state
     return debounced;
   }
 
   function text(value) {
-    // A missing value renders as nothing, never as "null" or "undefined".
-    return value === null || value === undefined ? "" : String(value);
+    return value === null || value === undefined ? "" : String(value);  // never "null"/"undefined"
   }
 
   function messageOf(error) {
@@ -132,8 +130,7 @@
     render();
     try {
       const data = (await api("GET", `${API_EMPLOYEES}?${query}`)) || {};
-      // A response for a query the toolbar no longer holds is dropped, not shown.
-      if (sequence !== loadSequence || query !== buildQuery()) return;
+      if (sequence !== loadSequence || query !== buildQuery()) return;  // a stale answer is dropped
       state.employees = Array.isArray(data.employees) ? data.employees : [];
       state.departments = Array.isArray(data.departments) ? data.departments : [];
       state.total = typeof data.total === "number" ? data.total : state.employees.length;
@@ -150,12 +147,11 @@
       state.bannerError = { message: messageOf(error), fromLoad: true };
     } finally {
       setBusy(-1);
-      if (sequence === loadSequence) render();
+      render();  // on every settle, so a dropped answer cannot leave the busy chrome stuck
     }
   }
 
-  // Money is integer minor units end to end: cents become digit strings, never floats.
-  function majorParts(cents) {
+  function majorParts(cents) {  // money is integer minor units: cents become digit strings
     const value = Number.isInteger(cents) ? cents : 0;
     const digits = String(Math.abs(value)).padStart(3, "0");
     return { sign: value < 0 ? "-" : "", whole: digits.slice(0, -2), fraction: digits.slice(-2) };
@@ -190,11 +186,11 @@
   }
 
   function renderFilters() {
+    const stale = Boolean(state.bannerError && state.bannerError.fromLoad);  // kept rows are stale
     byId("record-count").textContent =
-      `${state.total} ${state.total === 1 ? "employee" : "employees"}`;
+      `${state.total} ${state.total === 1 ? "employee" : "employees"}${stale ? " (not current)" : ""}`;
     const department = byId("department-filter");
-    // One option list per department set, not per render.
-    const signature = JSON.stringify(state.departments);
+    const signature = JSON.stringify(state.departments);  // one option list per set, not per render
     if (signature !== departmentSignature) {
       departmentSignature = signature;
       const options = [newOption("", "All departments")];
@@ -203,8 +199,7 @@
     }
     department.value = state.filters.department;
     const search = byId("search");
-    // Never rewrite the field while a keystroke's debounce has not read it yet.
-    if (!runSearch.pending()) search.value = state.filters.search;
+    if (!runSearch.pending()) search.value = state.filters.search;  // never mid-debounce
     byId("status-filter").value = state.filters.status;
     byId("sort-field").value = state.sort;
     const ascending = state.order === "asc";
@@ -262,6 +257,7 @@
 
   function recordRow(record) {
     const row = document.createElement("tr");
+    row.dataset.id = String(record.id);
     if (record.id === state.selectedId) row.className = "is-selected";
     row.append(
       cell(text(record.employee_code)),
@@ -270,7 +266,7 @@
       cell(text(record.job_title)),
       cell(formatMoney(record.salary_cents)),
       cell(text(record.hire_date)),
-      cell(text(record.status)),
+      cell(STATUS_LABELS[record.status] || text(record.status)),
     );
     const actions = document.createElement("td");
     actions.className = "actions";
@@ -284,8 +280,7 @@
         `Delete ${employeeCode}`),
     );
     row.append(actions);
-    // Row click is a pointer shortcut; the View button is its keyboard path.
-    row.addEventListener("click", () => select(record));
+    row.addEventListener("click", () => select(record));  // the View button is its keyboard path
     return row;
   }
 
@@ -297,8 +292,9 @@
       const direction = state.order === "asc" ? "ascending" : "descending";
       header.setAttribute("aria-sort", active ? direction : "none");
     });
-    // Rows are built offscreen and swapped in once, per render rather than per row.
-    const rows = document.createDocumentFragment();
+    if (state.employees === renderedEmployees) return renderSelection();  // unchanged set: mark only
+    renderedEmployees = state.employees;
+    const rows = document.createDocumentFragment();  // built offscreen, swapped in once per render
     if (state.employees.length === 0) {
       rows.append(filtersActive()
         ? emptyRow("No employees match these filters", "Clear filters", clearFilters)
@@ -309,6 +305,10 @@
     body.replaceChildren(rows);
   }
 
+  // A selection repaints one class on rows already built; no row is re-derived.
+  const renderSelection = () => byId("employee-rows").querySelectorAll("tr[data-id]").forEach(
+    (row) => row.classList.toggle("is-selected", Number(row.dataset.id) === state.selectedId));
+
   function renderDetail() {
     const panel = byId("detail-panel");
     const record = selectedRecord();
@@ -316,6 +316,8 @@
       panel.hidden = true;
       return;
     }
+    const opening = revealDetail;
+    revealDetail = false;
     panel.hidden = false;
     const list = byId("detail-body");
     list.replaceChildren();
@@ -323,11 +325,14 @@
       const term = document.createElement("dt");
       term.textContent = label;
       const value = document.createElement("dd");
-      value.textContent = key === "salary_cents"
-        ? formatMoney(record.salary_cents)
-        : text(record[key]);
+      value.textContent = key === "salary_cents" ? formatMoney(record.salary_cents)
+        : key === "status" ? STATUS_LABELS[record.status] || text(record.status) : text(record[key]);
       list.append(term, value);
     });
+    if (opening) {  // a user's open brings the filled panel into view; a data-driven one must not
+      panel.scrollIntoView({ block: "nearest" });
+      byId("detail-title").focus({ preventScroll: true });
+    }
   }
 
   function renderBanner() {
@@ -430,15 +435,13 @@
         : await api("PUT", recordPath(editingId), form);
       const code = text((saved && saved.employee_code) || form.employee_code);
       const settled = `Employee ${code} ${creating ? "created" : "updated"}`;
-      // A save whose dialog closed, or that a newer save replaced, must not repaint it.
-      if (token === editorSaveToken) byId("edit-dialog").close();
+      if (token === editorSaveToken) byId("edit-dialog").close();  // a newer save owns the dialog
       showToast(settled);
       announce(settled);
       load();
     } catch (error) {
       if (token !== editorSaveToken) {
-        // No form is on screen, so the banner is the only channel the failure has.
-        state.bannerError = { message: messageOf(error) };
+        state.bannerError = { message: messageOf(error) };  // no form up: the banner carries it
         render();
         return;
       }
@@ -450,8 +453,7 @@
     }
   }
   function handleEditorFailure(error) {
-    // A create or update failure belongs to the form still on screen, never the banner.
-    const code = error ? error.code : null;
+    const code = error ? error.code : null;  // a mutation failure belongs to the form on screen
     const gone = code === "not_found" || code === "invalid_id";
     const fields = (error && error.fields) || {};
     const unmapped = [];
@@ -462,8 +464,7 @@
     state.formError = unmapped.length > 0
       ? `${message}. ${unmapped.join(". ")}` : message;
     renderFormMessage();
-    // The record is gone, so the table behind the dialog has to stop showing it.
-    if (gone) load();
+    if (gone) load();  // the record is gone, so the table must stop showing it
   }
   function askDelete(record) {
     state.pendingDelete = record;
@@ -530,8 +531,10 @@
     });
     byId("add-employee").addEventListener("click", () => openEditor(null));
     byId("detail-close").addEventListener("click", () => {
+      const row = byId("employee-rows").querySelector(`tr[data-id="${state.selectedId}"]`);
       state.selectedId = null;
       render();
+      if (row) row.querySelector("button").focus();  // back to the View button that opened the panel
     });
     byId("detail-edit").addEventListener("click", () => {
       const record = selectedRecord();
@@ -542,8 +545,7 @@
       render();
       load();
     });
-    // The form never submits natively: only a successful request closes the dialog.
-    byId("edit-form").addEventListener("submit", (event) => {
+    byId("edit-form").addEventListener("submit", (event) => {  // never submits natively
       event.preventDefault();
       submitEditor();
     });
@@ -565,4 +567,3 @@
   byId("search").value = state.filters.search;
   load();
 })();
-
