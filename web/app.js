@@ -1,5 +1,4 @@
-// The browser client for the local employee register: one state object, one render
-// path and one API call site, so the table can never disagree with the server.
+// The browser client: one state object, one render path and one API call site.
 (() => {
   "use strict";
 
@@ -10,8 +9,7 @@
   const TOAST_LIMIT = 3;
   const NOT_FOUND_MESSAGE = "This employee no longer exists";
 
-  // The nine request fields in record order. id, created_at and updated_at stay
-  // server-owned: the client never sends them and never renders inputs for them.
+  // The nine request fields in record order; id and the timestamps stay server-owned.
   const EDITOR_FIELDS = ["employee_code", "first_name", "last_name", "email",
     "department", "job_title", "salary", "hire_date", "status"];
 
@@ -38,8 +36,7 @@
     loading: false, bannerError: null, formError: null,
   };
 
-  // Only the newest list request may write the state, so a slow response arriving
-  // after a fresher one cannot replace the rows the user is now looking at.
+  // Only the newest list request may write the state, so a stale answer cannot repaint.
   let loadSequence = 0;
 
   // Held here so a toolbar reset can cancel the request a keystroke scheduled.
@@ -48,15 +45,12 @@
     load();
   }, SEARCH_DEBOUNCE_MS);
 
-  // The department set the option list was last built from.
   let departmentSignature = null;
 
-  // A counter, not a flag: a mutation can overlap a pending list load, and the busy
-  // indicator has to stay up until the last of them settles.
+  // A counter, not a flag: the busy indicator stays up until the last call settles.
   let requestsInFlight = 0;
 
-  // Identifies the save a response belongs to, so a late answer can neither paint a
-  // closed dialog nor close one a newer save opened.
+  // Identifies the save a response belongs to, so a late answer cannot move a dialog.
   let editorSaveToken = 0;
 
   function setBusy(delta) {
@@ -93,10 +87,7 @@
     return error && error.message ? error.message : "An unexpected error occurred";
   }
 
-  /**
-   * The one HTTP call site: JSON in, JSON out, and a non-2xx answer or a body that does
-   * not parse becomes a thrown {code, message, fields} object, so callers see one shape.
-   */
+  /** The one HTTP call site: JSON in, JSON out; failures throw {code, message, fields}. */
   async function api(method, path, body) {
     const options = { method };
     if (body !== undefined) {
@@ -146,15 +137,13 @@
       state.employees = Array.isArray(data.employees) ? data.employees : [];
       state.departments = Array.isArray(data.departments) ? data.departments : [];
       state.total = typeof data.total === "number" ? data.total : state.employees.length;
-      // A department filter whose last record is gone has no option left to show, so it
-      // is reset here and a fresh query replaces this response.
+      // A filter with no record left resets here; a fresh query replaces this answer.
       if (state.filters.department && !state.departments.includes(state.filters.department)) {
         state.filters.department = "";
         load();
         return;
       }
-      // Only a banner a failed load raised is cleared here: the not-found notice a read
-      // or delete request raised has to outlive the reload it triggers.
+      // Only a banner a failed load raised is cleared; a not-found notice outlives it.
       if (state.bannerError && state.bannerError.fromLoad) state.bannerError = null;
     } catch (error) {
       if (sequence !== loadSequence) return;
@@ -165,8 +154,7 @@
     }
   }
 
-  // Money is integer minor units end to end: these two functions split cents into
-  // digit strings, so no floating-point arithmetic ever touches an amount.
+  // Money is integer minor units end to end: cents become digit strings, never floats.
   function majorParts(cents) {
     const value = Number.isInteger(cents) ? cents : 0;
     const digits = String(Math.abs(value)).padStart(3, "0");
@@ -442,8 +430,7 @@
         : await api("PUT", recordPath(editingId), form);
       const code = text((saved && saved.employee_code) || form.employee_code);
       const settled = `Employee ${code} ${creating ? "created" : "updated"}`;
-      // A save whose dialog was closed, or that a newer save replaced, must not close or
-      // repaint the dialog on screen now; its toast still reports the write.
+      // A save whose dialog closed, or that a newer save replaced, must not repaint it.
       if (token === editorSaveToken) byId("edit-dialog").close();
       showToast(settled);
       announce(settled);
@@ -463,8 +450,7 @@
     }
   }
   function handleEditorFailure(error) {
-    // A create or update failure always belongs to the form still on screen: the banner
-    // is for list, read and delete requests only.
+    // A create or update failure belongs to the form still on screen, never the banner.
     const code = error ? error.code : null;
     const gone = code === "not_found" || code === "invalid_id";
     const fields = (error && error.fields) || {};
@@ -556,8 +542,7 @@
       render();
       load();
     });
-    // The form never submits natively: the request is made here and only a success
-    // closes the dialog, so a failed submit keeps every value the user typed.
+    // The form never submits natively: only a successful request closes the dialog.
     byId("edit-form").addEventListener("submit", (event) => {
       event.preventDefault();
       submitEditor();

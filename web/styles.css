@@ -27,10 +27,8 @@
   --z-banner: 10;
   --z-toast: 20;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --shadow-card: 0 1px 2px rgba(16, 24, 36, 0.1), 0 8px 24px rgba(16, 24, 36, 0.1);
 }
 
-/* Base */
 *, *::before, *::after { box-sizing: border-box; }
 
 /* A bare [hidden] loses to any later rule of equal weight, so it only hides an element that
@@ -60,19 +58,12 @@ button {
 }
 button:hover:not(:disabled) { background-color: var(--color-bg); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
-button:active:not(:disabled) { background-color: var(--color-border); }
 
 :where(button, input, select, a):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 :where(button, input, select, a):focus:not(:focus-visible) { outline: none; }
-
-@media (prefers-reduced-motion: no-preference) {
-  button, #employee-rows tr {
-    transition: background-color 150ms ease-out, border-color 150ms ease-out;
-  }
-}
 
 /* Keeps the live region announced while invisible: display: none would drop it from
    the accessibility tree and silence every status message. */
@@ -89,7 +80,6 @@ button:active:not(:disabled) { background-color: var(--color-border); }
 }
 dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-/* Header */
 .app-header {
   display: flex;
   flex-wrap: wrap;
@@ -110,11 +100,8 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
   border-color: var(--color-accent-strong);
   background-color: var(--color-accent-strong);
 }
-.primary:active:not(:disabled), #add-employee:active:not(:disabled), #detail-edit:active:not(:disabled),
-#edit-submit:active:not(:disabled) { border-color: var(--color-accent-strong); background-color: var(--color-accent-strong); }
 #add-employee { margin-inline-start: auto; padding-inline: var(--space-4); border-radius: var(--radius-md); }
 
-/* Toolbar */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -143,7 +130,6 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
 }
 .field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--color-danger); }
 
-/* Table */
 #employee-table { width: 100%; border-collapse: collapse; background-color: var(--color-surface); }
 #employee-table th, #employee-table td {
   padding: var(--space-2) var(--space-3);
@@ -200,11 +186,9 @@ th[aria-sort="descending"] button::after { content: "\25BC" / ""; }
   background-color: var(--color-surface);
 }
 #employee-rows td.actions button + button { margin-inline-start: var(--space-2); }
-#employee-rows td.actions button:active:not(:disabled) { border-color: transparent; background-color: var(--color-accent-soft); }
 #employee-rows tr.empty-row, #employee-rows tr.empty-row:hover { cursor: default; background-color: transparent; }
 #employee-rows tr.empty-row td { padding-block: var(--space-6); color: var(--color-muted); text-align: center; }
 #employee-rows tr.empty-row button { margin-inline-start: var(--space-2); }
-/* Detail panel */
 #detail-panel {
   margin-block-start: var(--space-4);
   padding: var(--space-4);
@@ -229,7 +213,6 @@ dialog {
   border-radius: var(--radius-md);
   background-color: var(--color-surface);
   color: var(--color-text);
-  box-shadow: var(--shadow-card);
 }
 dialog::backdrop { background-color: var(--color-overlay); }
 dialog .actions { justify-content: flex-end; }
@@ -254,7 +237,6 @@ dialog .actions { justify-content: flex-end; }
   font-weight: 600;
 }
 #delete-confirm:hover:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
-#delete-confirm:active:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
 /* A persistent alert that stays until Retry or a reload, unlike the transient
    toasts; its layer keeps it above the table and below the toast region. */
 #error-banner:not([hidden]) {
@@ -292,13 +274,11 @@ dialog .actions { justify-content: flex-end; }
   border-inline-start: 3px solid var(--color-success);
   border-radius: var(--radius-sm);
   background-color: var(--color-surface);
-  box-shadow: var(--shadow-card);
   font-size: 0.875rem;
   overflow-wrap: break-word;
 }
 @media (max-width: 44rem) {
   body { padding: var(--space-4); }
-  /* The eight-column table scrolls inside the page rather than widening the document. */
   main { overflow-x: auto; }
   .toolbar .field { flex: 1 1 100%; }
   #detail-body { grid-template-columns: 1fr; gap: var(--space-1); }

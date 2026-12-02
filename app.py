@@ -1,8 +1,6 @@
 """Transport tier: the HTTP surface of the local employee register.
 
-Serves the interface and the JSON API on a loopback address, mapping each request
-to one route handler and one store call; every failure goes through _fail below.
-"""
+Each request maps to one route handler and one store call; failures go via _fail."""
 
 import argparse
 import json
@@ -15,8 +13,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from employees import (
-    DEFAULT_DATA_FILE, Duplicate, EmployeeStore, MUTABLE_FIELDS, NotFound,
-    SORT_FIELDS, STATUS_VALUES, StorageError, UNIQUE_MESSAGES, normalize_and_validate)
+    DEFAULT_DATA_FILE, DUPLICATE_MESSAGE, Duplicate, EmployeeStore,
+    MUTABLE_FIELDS, NotFound, SORT_FIELDS, STATUS_VALUES, StorageError,
+    UNIQUE_MESSAGES, normalize_and_validate)
 
 # The web assets and the data file resolve from this module's own directory, so the
 # product serves the same files whatever the working directory happens to be.
@@ -32,26 +31,33 @@ MAX_BODY = 1024 * 1024
 DRAIN_CHUNK = 64 * 1024
 MAX_DRAIN = 8 * 1024 * 1024
 SEARCH_MAX = 100
+ID_MAX_DIGITS = 18
 ORDER_VALUES = ("asc", "desc")
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
 
 JSON_TYPE = "application/json; charset=utf-8"
 TEXT_TYPE = "text/plain; charset=utf-8"
 HTML_TYPE = "text/html; charset=utf-8"
-DUPLICATE_MESSAGE = "Employee code or email is already in use"
 
 # (path pattern, {method: handler name}); a trailing slash matches no route.
-ROUTES = (
+ROUTES = [
     (re.compile(r"^/$"), {"GET": "_index"}),
     (re.compile(r"^/api/employees$"), {"GET": "_list", "POST": "_create"}),
     (re.compile(r"^/api/employees/([^/]+)$"),
      {"GET": "_get", "PUT": "_update", "DELETE": "_delete"}),
     (re.compile(r"^/assets/([^/]+)$"), {"GET": "_asset"}),
-)
+]
 
 
 def _stderr(message: str) -> None:
     """Write one diagnostic line to file descriptor 2."""
     os.write(2, f"app.py: {message}\n".encode("utf-8"))
+
+
+def _safe_field(text: str) -> str:
+    """Escape control and non-ASCII text for one line (CWE-117 log forgery)."""
+    return text.encode("unicode_escape").decode("ascii")
 
 
 class EmployeeHandler(BaseHTTPRequestHandler):
@@ -64,18 +70,23 @@ class EmployeeHandler(BaseHTTPRequestHandler):
     _sent_status = None
 
     def do_GET(self):
+        """Delegate a GET request to _dispatch, which writes its response."""
         return self._dispatch("GET")
 
     def do_POST(self):
+        """Delegate a POST request to _dispatch, which writes its response."""
         return self._dispatch("POST")
 
     def do_PUT(self):
+        """Delegate a PUT request to _dispatch, which writes its response."""
         return self._dispatch("PUT")
 
     def do_DELETE(self):
+        """Delegate a DELETE request to _dispatch, which writes its response."""
         return self._dispatch("DELETE")
 
     def __getattr__(self, name):
+        """Return the 405 responder for do_* names; else raise AttributeError."""
         # Undeclared verbs (HEAD, PATCH, OPTIONS, ...) reach the route table here,
         # so a known path answers 405 with its Allow list instead of a 501.
         if name.startswith("do_"):
@@ -87,17 +98,32 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         return self._dispatch(self.command)
 
     def log_message(self, format, *args):
-        """Stay silent: _dispatch prints the one line per request we keep."""
+        """Log one sanitised line for a request _dispatch never reached.
+
+        A dispatched request has its line already; a rejected one calls this twice."""
+        if getattr(self, "_dispatched", False):
+            return
+        if getattr(self, "_rejected", False):
+            return
+        self._rejected = True
+        _stderr(_safe_field(format % args))
 
     def _dispatch(self, method: str):
         """Handle one request, write one response and log one line for it."""
+        self._dispatched = True
         started = datetime.now()
-        parts = urlsplit(self.path)
         self._sent_status = None
+        path = self.path  # the target as sent, until urlsplit parses it below
         status = None
         try:
-            query = parse_qs(parts.query, keep_blank_values=True)
-            status = self._route(method, parts.path, query)
+            try:
+                parts = urlsplit(self.path)
+            except ValueError:  # a target no parser accepts matches no route
+                status = self._send_text(404, "Not found", TEXT_TYPE)
+            else:
+                path = parts.path
+                query = parse_qs(parts.query, keep_blank_values=True)
+                status = self._route(method, path, query)
         except NotFound:
             status = self._fail(404, "not_found", "Not found")
         except Duplicate as exc:
@@ -106,11 +132,16 @@ class EmployeeHandler(BaseHTTPRequestHandler):
             status = self._fail(500, "storage_error",
                                 "The data file could not be written")
         except Exception as exc:  # no traceback ever reaches the client
-            _stderr(f"{exc.__class__.__name__}: {exc}")
+            _stderr(f"{_safe_field(str(self.command))} {_safe_field(path)}: "
+                    f"{exc.__class__.__name__}: {_safe_field(str(exc))}")
             status = self._fail(500, "internal_error", "An unexpected error occurred")
         finally:
             elapsed = (datetime.now() - started).total_seconds() * 1000.0
-            print(f"{self.command} {parts.path} {status} {elapsed:.1f}ms")
+            # a status the writer never returned still logs a real code
+            code = status if status is not None else self._sent_status or 500
+            command = _safe_field(str(self.command))
+            print(f"{command} {_safe_field(path)} {code} {elapsed:.1f}ms",
+                  flush=True)
         return status
 
     def _route(self, method: str, path: str, query: dict):
@@ -124,19 +155,20 @@ class EmployeeHandler(BaseHTTPRequestHandler):
                 # Allow is the route's own method map, in table order.
                 return self._fail(405, "method_not_allowed", "Method not allowed",
                                   extra_headers={"Allow": ", ".join(methods)})
-            if name == "_list":
-                return self._list(query)
-            return getattr(self, name)(*match.groups())
+            handler = getattr(self, name)
+            # Captured groups are the arguments; a bare pattern offers the query dict.
+            if match.groups():
+                return handler(*match.groups())
+            if handler.__code__.co_argcount == 2:
+                return handler(query)
+            return handler()
         if path.startswith("/api/"):
             return self._fail(404, "not_found", "Not found")
         return self._send_text(404, "Not found", TEXT_TYPE)
 
     def _index(self):
         """Serve the single-page shell."""
-        try:
-            text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-        except OSError:
-            return self._fail(404, "not_found", "Not found")
+        text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
         return self._send_text(200, text, HTML_TYPE)
 
     def _asset(self, name: str):
@@ -144,27 +176,24 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         entry = ASSETS.get(name)
         if entry is None:
             return self._fail(404, "not_found", "Not found")
-        try:
-            text = (WEB_DIR / entry[0]).read_text(encoding="utf-8")
-        except OSError:
-            return self._fail(404, "not_found", "Not found")
+        text = (WEB_DIR / entry[0]).read_text(encoding="utf-8")
         return self._send_text(200, text, entry[1])
 
     def _list(self, query: dict):
         """Answer the filtered, sorted collection, validating the query first."""
-        # First of a repeated parameter wins; a blank search or department is unset.
-        search = (query.get("search") or [""])[0]
-        department = (query.get("department") or [""])[0]
-        status = (query.get("status") or [""])[0]
-        sort = (query.get("sort") or ["id"])[0]
-        order = (query.get("order") or ["asc"])[0]
+        # A repeated parameter's first occurrence wins; a blank value is a value.
+        search = query["search"][0] if "search" in query else ""
+        department = query["department"][0] if "department" in query else None
+        status = query["status"][0] if "status" in query else None
+        sort = query["sort"][0] if "sort" in query else "id"
+        order = query["order"][0] if "order" in query else "asc"
         if (len(search) > SEARCH_MAX or sort not in SORT_FIELDS
                 or order not in ORDER_VALUES
-                or ("status" in query and status not in STATUS_VALUES)):
+                or (status is not None and status not in STATUS_VALUES)):
             return self._fail(400, "invalid_parameter", "Invalid query parameter")
         return self._send_json(200, self.store.list(
-            search=search or None, department=department or None,
-            status=status or None, sort=sort, order=order))
+            search=search or None, department=department,
+            status=status, sort=sort, order=order))
 
     def _create(self):
         """Validate one payload and persist the new record."""
@@ -224,9 +253,11 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 
     def _parse_id(self, id_text: str):
         """Return a positive ASCII-digit id, or answer 400 invalid_id and None."""
-        value = int(id_text) if id_text.isascii() and id_text.isdigit() else 0
-        if value > 0:
-            return value
+        # int() refuses a very long digit string, so bound the run before it.
+        digits = id_text.lstrip("0")
+        if (id_text.isascii() and id_text.isdigit() and digits
+                and len(digits) <= ID_MAX_DIGITS):
+            return int(digits)
         self._fail(400, "invalid_id", "Employee id must be a positive integer")
         return None
 
@@ -237,7 +268,12 @@ class EmployeeHandler(BaseHTTPRequestHandler):
                 or not lengths[0].isascii() or not lengths[0].isdigit()):
             # A chunked, missing, repeated or non-numeric length is never read.
             return self._invalid_body()
-        declared = int(lengths[0])
+        # int() refuses a very long digit string: an over-long run is capped.
+        digits = lengths[0].lstrip("0")
+        if len(digits) > len(str(MAX_BODY)):
+            declared = MAX_BODY + 1
+        else:
+            declared = int(digits or "0")
         if declared > MAX_BODY:
             self._discard(declared)
             self.close_connection = True  # the response says close, so close.
@@ -271,19 +307,21 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 
     def _write(self, status: int, body, content_type, extra_headers=None) -> int:
         """Write the status, headers and body of one response and return the status."""
-        self.send_response(status)
-        if body is not None:
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-        for name, value in (extra_headers or {}).items():
-            self.send_header(name, value)
-        self.end_headers()
-        if body:
-            try:
-                self.wfile.write(body)
-            except OSError:  # the client went away; nothing left to tell it
-                pass
+        # Recorded first, so the framework's log hook sees the status.
         self._sent_status = status
+        try:
+            self.send_response(status)
+            if body is not None:
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+            for name, value in (extra_headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            # A HEAD response keeps the headers and carries no body.
+            if body and self.command != "HEAD":
+                self.wfile.write(body)
+        except OSError:  # the client went away; nothing left to tell it
+            self.close_connection = True
         return status
 
     def _send_json(self, status: int, payload, extra_headers=None) -> int:
@@ -309,20 +347,22 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 def parse_args(argv=None):
     """Parse the two flags that decide where the server binds."""
     parser = argparse.ArgumentParser(description="Local employee register")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--host", default=DEFAULT_HOST)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     return parser.parse_args(argv)
 
 
 def main(argv=None):
-    """Reject a non-loopback host, load the data file, then serve until stopped."""
+    """Reject a host other than an IPv4 loopback, load the data, then serve."""
     args = parse_args(argv)
+    # The socket is AF_INET, so only an IPv4 loopback literal can be served: an
+    # IPv6 literal would pass the loopback test and then fail to bind.
     try:
-        loopback = ip_address(args.host).is_loopback
+        address = ip_address(args.host)
     except ValueError:  # not a literal address, so certainly not loopback
-        loopback = False
-    if not loopback:
-        _stderr("--host must be a loopback IP address")
+        address = None
+    if address is None or not address.is_loopback or address.version != 4:
+        _stderr(f"--host must be a loopback IPv4 address, not {args.host!r}")
         raise SystemExit(2)
     store = EmployeeStore(DEFAULT_DATA_FILE)
     try:
@@ -331,8 +371,15 @@ def main(argv=None):
         _stderr(str(exc))
         raise SystemExit(1)
     EmployeeHandler.store = store
-    with ThreadingHTTPServer((args.host, args.port), EmployeeHandler) as server:
-        print(f"Employee register serving at http://{args.host}:{args.port}/")
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), EmployeeHandler)
+    except (OSError, OverflowError) as exc:  # in use, not permitted, bad port
+        _stderr(f"cannot listen on {args.host}:{args.port} ({exc})")
+        raise SystemExit(1)
+    with server:
+        host, port = server.server_address
+        base_url = f"http://{host}:{port}/"
+        print(f"Employee register serving at {base_url}", flush=True)
         server.serve_forever()
 
 

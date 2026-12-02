@@ -44,11 +44,9 @@ exits with code 1, leaving the file untouched: it never starts empty over a file
 100 characters; a longer `search`, or a `sort`, `order` or `status` outside the values listed here,
 returns `400 invalid_parameter`.
 
-Every record carries the same twelve keys, in this order: `id` (integer); `employee_code`,
-`first_name`, `last_name`, `email`, `department` and `job_title` (strings); `salary_cents`, an
-integer in minor units, so `123456` is 1234.56; `hire_date` and `status` (strings); and `created_at`
-and `updated_at`, ISO-8601 UTC strings to the whole second with a trailing `Z`, such as
-`2026-12-02T08:36:04Z`.
+Every record carries the same twelve keys, in this order: `id`; `employee_code`, `first_name`,
+`last_name`, `email`, `department`, `job_title`; `salary_cents` (minor units, so `123456` is 1234.56);
+`hire_date`; `status`; and `created_at`/`updated_at` (ISO-8601 UTC, whole seconds, trailing `Z`).
 
 ## Errors
 
@@ -68,6 +66,8 @@ files, return the JSON `not_found` envelope; any other unknown path returns a pl
 `hire_date`: a real `YYYY-MM-DD` date from 1900-01-01 to today (UTC); `status`: `active` or `inactive`,
 defaulting to `active`.
 
+There is no authentication: the loopback bind is the access control. Single user, local, no pagination.
+
 The server collects every field failure in one pass and returns them together. A duplicate code or email
 is answered `409 duplicate` naming the field when uniqueness is the only failure; if any other field also
 fails, the answer is `400 validation_failed` and its `fields` map carries the duplicate message alongside
@@ -76,7 +76,3 @@ any other key outside the nine fields above is refused the same way, with `400 i
 key: a request body carries only `employee_code`, `first_name`, `last_name`, `email`, `department`,
 `job_title`, `salary`, `hire_date` and `status`.
 
-## Not in this version
-
-No authentication (the loopback bind is the access control), no pagination, no import or export beyond
-copying the JSON file, no payroll, attendance or reporting: single user, local only.
