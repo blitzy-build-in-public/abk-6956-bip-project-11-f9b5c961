@@ -20,7 +20,8 @@
     salary: "Salary is required", hire_date: "Hire date is required",
   };
 
-  const STATUS_LABELS = { active: "Active", inactive: "Inactive" };  // what both selects label these two values
+  // The table cell and the detail panel read these; both status selects keep their own option text in index.html.
+  const STATUS_LABELS = { active: "Active", inactive: "Inactive" };
 
   // The twelve record fields in serialization order, labelled for the detail panel.
   const DETAIL_FIELDS = [
@@ -39,74 +40,55 @@
   };
 
   let loadSequence = 0;  // only the newest list request may paint; a stale answer is dropped
+  let departmentSignature = null;
+  let renderedEmployees = null;  // the row set on screen; an unchanged set is never rebuilt
+  let revealDetail = false;
+  let requestsInFlight = 0;  // a counter, not a flag: busy stays until the last call settles
+  let editorSaveToken = 0;  // a late save answer must not move a dialog a newer save owns
+
+  const byId = (id) => document.getElementById(id);
+  const fieldInput = (name) => byId(`f-${name}`);
+  const errorSlot = (name) => byId(`err-${name}`);
+  const text = (value) => (value === null || value === undefined ? "" : String(value));  // never "null"/"undefined"
+  const messageOf = (error) => (error && error.message ? error.message : "An unexpected error occurred");
+  const select = (record) => { revealDetail = byId("detail-panel").hidden; state.selectedId = record.id; render(); };
 
   const runSearch = debounce(() => {  // held so a toolbar reset can cancel a scheduled search
     state.filters.search = byId("search").value.trim();
     load();
   }, SEARCH_DEBOUNCE_MS);
 
-  let departmentSignature = null;
-  let renderedEmployees = null;  // the row set on screen; an unchanged set is never rebuilt
-  let revealDetail = false;
-
-  let requestsInFlight = 0;  // a counter, not a flag: busy stays until the last call settles
-
-  let editorSaveToken = 0;  // a late save answer must not move a dialog a newer save owns
-
   function setBusy(delta) {
     requestsInFlight += delta;
     state.loading = requestsInFlight > 0;
   }
 
-  const byId = (id) => document.getElementById(id);
-  const fieldInput = (name) => byId(`f-${name}`);
-  const errorSlot = (name) => byId(`err-${name}`);
-  const select = (record) => { revealDetail = byId("detail-panel").hidden; state.selectedId = record.id; render(); };
-
   function debounce(fn, ms) {
     let timer = null;
     const debounced = (...args) => {
       if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        fn(...args);
-      }, ms);
+      timer = setTimeout(() => { timer = null; fn(...args); }, ms);
     };
     debounced.cancel = () => { clearTimeout(timer); timer = null; };
     debounced.pending = () => timer !== null;  // a keystroke holds text newer than state
     return debounced;
   }
 
-  function text(value) {
-    return value === null || value === undefined ? "" : String(value);  // never "null"/"undefined"
-  }
-
-  function messageOf(error) {
-    return error && error.message ? error.message : "An unexpected error occurred";
-  }
-
   /** The one HTTP call site: JSON in, JSON out; failures throw {code, message, fields}. */
   async function api(method, path, body) {
-    const options = { method };
-    if (body !== undefined) {
-      options.headers = { "Content-Type": "application/json" };
-      options.body = JSON.stringify(body);
-    }
+    const options = body === undefined ? { method }
+      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
     let response;
     try {
       response = await fetch(path, options);
     } catch (error) {
       throw { code: "network_error", message: "The server could not be reached", fields: null };
     }
-    if (response.status === 204) {
-      return null;
-    }
+    if (response.status === 204) return null;
     const payload = await response.json().catch(() => null);
-    if (response.ok && payload !== null) {
-      return payload;
-    }
-    const envelope = payload && payload.error ? payload.error : null;
-    if (envelope && typeof envelope.code === "string" && typeof envelope.message === "string") {
+    if (response.ok && payload !== null) return payload;
+    const envelope = (payload && payload.error) || {};
+    if (typeof envelope.code === "string" && typeof envelope.message === "string") {
       throw { code: envelope.code, message: envelope.message, fields: envelope.fields || null };
     }
     throw { code: "internal_error", message: "An unexpected error occurred", fields: null };
@@ -114,9 +96,7 @@
 
   function buildQuery() {
     const params = new URLSearchParams();
-    if (state.filters.search) params.set("search", state.filters.search);
-    if (state.filters.department) params.set("department", state.filters.department);
-    if (state.filters.status) params.set("status", state.filters.status);
+    Object.entries(state.filters).forEach(([key, value]) => { if (value) params.set(key, value); });
     params.set("sort", state.sort);
     params.set("order", state.order);
     return params.toString();
@@ -137,8 +117,7 @@
       // A filter with no record left resets here; a fresh query replaces this answer.
       if (state.filters.department && !state.departments.includes(state.filters.department)) {
         state.filters.department = "";
-        load();
-        return;
+        return load();
       }
       // Only a banner a failed load raised is cleared; a not-found notice outlives it.
       if (state.bannerError && state.bannerError.fromLoad) state.bannerError = null;
@@ -193,54 +172,38 @@
     const signature = JSON.stringify(state.departments);  // one option list per set, not per render
     if (signature !== departmentSignature) {
       departmentSignature = signature;
-      const options = [newOption("", "All departments")];
-      state.departments.forEach((name) => options.push(newOption(name, name)));
-      department.replaceChildren(...options);
+      department.replaceChildren(newOption("", "All departments"),
+        ...state.departments.map((name) => newOption(name, name)));
     }
     department.value = state.filters.department;
-    const search = byId("search");
-    if (!runSearch.pending()) search.value = state.filters.search;  // never mid-debounce
+    if (!runSearch.pending()) byId("search").value = state.filters.search;  // never mid-debounce
     byId("status-filter").value = state.filters.status;
     byId("sort-field").value = state.sort;
     const ascending = state.order === "asc";
-    byId("sort-order").textContent = ascending ? "Ascending" : "Descending";
-    byId("sort-order").setAttribute("aria-label",
-      `Sort direction: ${ascending ? "ascending" : "descending"}`);
+    const direction = byId("sort-order");
+    direction.textContent = ascending ? "Ascending" : "Descending";
+    direction.setAttribute("aria-label", `Sort direction: ${ascending ? "ascending" : "descending"}`);
   }
 
-  function newOption(value, label) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    return option;
-  }
-
-  function cell(value) {
-    const node = document.createElement("td");
-    node.textContent = value;
-    return node;
-  }
+  // The one element builder: every property is assigned on the node, so no value is parsed as markup.
+  const element = (tag, props) => Object.assign(document.createElement(tag), props);
+  const newOption = (value, label) => element("option", { value, textContent: label });
+  const cell = (value) => element("td", { textContent: value });
 
   function actionButton(label, onClick, ariaLabel) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
+    const button = element("button", { type: "button", textContent: label });
     if (ariaLabel) button.setAttribute("aria-label", ariaLabel);
     button.addEventListener("click", onClick);
     return button;
   }
 
   function emptyRow(message, buttonLabel, onClick, primary) {
-    const row = document.createElement("tr");
-    row.className = "empty-row";
-    const node = document.createElement("td");
-    node.colSpan = 8;
-    const sentence = document.createElement("span");
-    sentence.textContent = message;
+    const row = element("tr", { className: "empty-row" });
+    const box = element("td", { colSpan: 8 });
     const button = actionButton(buttonLabel, onClick);
     if (primary) button.classList.add("primary");
-    node.append(sentence, button);
-    row.append(node);
+    box.append(element("span", { textContent: message }), button);
+    row.append(box);
     return row;
   }
 
@@ -257,27 +220,18 @@
 
   function recordRow(record) {
     const row = document.createElement("tr");
+    const values = [text(record.employee_code), `${text(record.first_name)} ${text(record.last_name)}`.trim(),
+      text(record.department), text(record.job_title), formatMoney(record.salary_cents),
+      text(record.hire_date), STATUS_LABELS[record.status] || text(record.status)];
     row.dataset.id = String(record.id);
     if (record.id === state.selectedId) row.className = "is-selected";
-    row.append(
-      cell(text(record.employee_code)),
-      cell(`${text(record.first_name)} ${text(record.last_name)}`.trim()),
-      cell(text(record.department)),
-      cell(text(record.job_title)),
-      cell(formatMoney(record.salary_cents)),
-      cell(text(record.hire_date)),
-      cell(STATUS_LABELS[record.status] || text(record.status)),
-    );
-    const actions = document.createElement("td");
-    actions.className = "actions";
+    row.append(...values.map(cell));
+    const actions = element("td", { className: "actions" });
     const employeeCode = text(record.employee_code);
     actions.append(
-      actionButton("View", (event) => { event.stopPropagation(); select(record); },
-        `View ${employeeCode}`),
-      actionButton("Edit", (event) => { event.stopPropagation(); openEditor(record); },
-        `Edit ${employeeCode}`),
-      actionButton("Delete", (event) => { event.stopPropagation(); askDelete(record); },
-        `Delete ${employeeCode}`),
+      actionButton("View", (event) => { event.stopPropagation(); select(record); }, `View ${employeeCode}`),
+      actionButton("Edit", (event) => { event.stopPropagation(); openEditor(record); }, `Edit ${employeeCode}`),
+      actionButton("Delete", (event) => { event.stopPropagation(); askDelete(record); }, `Delete ${employeeCode}`),
     );
     row.append(actions);
     row.addEventListener("click", () => select(record));  // the View button is its keyboard path
@@ -289,8 +243,7 @@
     document.querySelectorAll("#employee-table thead th[aria-sort]").forEach((header) => {
       const button = header.querySelector("button[data-sort]");
       const active = Boolean(button) && button.dataset.sort === state.sort;
-      const direction = state.order === "asc" ? "ascending" : "descending";
-      header.setAttribute("aria-sort", active ? direction : "none");
+      header.setAttribute("aria-sort", active ? (state.order === "asc" ? "ascending" : "descending") : "none");
     });
     if (state.employees === renderedEmployees) return renderSelection();  // unchanged set: mark only
     renderedEmployees = state.employees;
@@ -322,16 +275,11 @@
     const opening = revealDetail;
     revealDetail = false;
     panel.hidden = false;
-    const list = byId("detail-body");
-    list.replaceChildren();
-    DETAIL_FIELDS.forEach(([key, label]) => {
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const value = document.createElement("dd");
-      value.textContent = key === "salary_cents" ? formatMoney(record.salary_cents)
-        : key === "status" ? STATUS_LABELS[record.status] || text(record.status) : text(record[key]);
-      list.append(term, value);
-    });
+    byId("detail-body").replaceChildren(...DETAIL_FIELDS.map(([key, label]) => [
+      element("dt", { textContent: label }),
+      element("dd", { textContent: key === "salary_cents" ? formatMoney(record.salary_cents)
+        : key === "status" ? STATUS_LABELS[record.status] || text(record.status) : text(record[key]) }),
+    ]).flat());
     if (opening) {  // a user's open brings the filled panel into view; a data-driven one must not
       panel.scrollIntoView({ block: "nearest" });
       byId("detail-title").focus({ preventScroll: true });
@@ -343,36 +291,28 @@
     byId("error-message").textContent = state.bannerError ? state.bannerError.message : "";
   }
 
-  function announce(message) {
-    byId("announcer").textContent = message;
-  }
+  const announce = (message) => { byId("announcer").textContent = message; };
 
   function showToast(message) {
     const toasts = byId("toasts");
-    const toast = document.createElement("div");
-    toast.className = "toast";
-    toast.textContent = message;
+    const toast = element("div", { className: "toast", textContent: message });
     toasts.append(toast);
-    while (toasts.children.length > TOAST_LIMIT) {
-      toasts.firstElementChild.remove();
-    }
+    while (toasts.children.length > TOAST_LIMIT) toasts.firstElementChild.remove();
     setTimeout(() => toast.remove(), TOAST_LIFETIME_MS);
   }
 
-  function selectedRecord() {
-    return state.selectedId === null
-      ? null
-      : state.employees.find((item) => item.id === state.selectedId) || null;
-  }
+  const selectedRecord = () => (state.selectedId === null ? null
+    : state.employees.find((item) => item.id === state.selectedId) || null);
+
   function clearFieldErrors() {
     EDITOR_FIELDS.forEach((name) => {
-      const slot = errorSlot(name);
-      slot.textContent = "";
-      slot.hidden = true;
-      fieldInput(name).removeAttribute("aria-invalid");
-      fieldInput(name).removeAttribute("aria-describedby");
+      Object.assign(errorSlot(name), { textContent: "", hidden: true });
+      const input = fieldInput(name);
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
     });
   }
+
   function showFieldError(name, message) {
     const slot = errorSlot(name);
     const input = fieldInput(name);
@@ -383,17 +323,20 @@
     input.setAttribute("aria-describedby", slot.id);
     return true;
   }
+
   function renderFormMessage() {
     const message = byId("form-message");
     message.textContent = state.formError || "";
     message.hidden = !state.formError;
   }
+
   function readForm() {
     const form = {};
     EDITOR_FIELDS.forEach((name) => { form[name] = fieldInput(name).value.trim(); });
     state.form = form;
     return form;
   }
+
   function openEditor(record) {
     state.editingId = record ? record.id : null;
     state.formError = null;
@@ -412,6 +355,7 @@
     byId("edit-dialog").showModal();
     fieldInput("employee_code").focus();
   }
+
   async function submitEditor() {
     state.formError = null;
     clearFieldErrors();
@@ -455,6 +399,7 @@
       render();
     }
   }
+
   function handleEditorFailure(error) {
     const code = error ? error.code : null;  // a mutation failure belongs to the form on screen
     const gone = code === "not_found" || code === "invalid_id";
@@ -464,11 +409,11 @@
       if (!showFieldError(name, fields[name])) unmapped.push(fields[name]);
     });
     const message = gone ? NOT_FOUND_MESSAGE : messageOf(error);
-    state.formError = unmapped.length > 0
-      ? `${message}. ${unmapped.join(". ")}` : message;
+    state.formError = unmapped.length > 0 ? `${message}. ${unmapped.join(". ")}` : message;
     renderFormMessage();
     if (gone) load();  // the record is gone, so the table must stop showing it
   }
+
   function askDelete(record) {
     state.pendingDelete = record;
     // Built as one string and assigned as text, so no record value becomes markup.
@@ -476,6 +421,7 @@
       `(${text(record.first_name)} ${text(record.last_name)})? This cannot be undone.`;
     byId("delete-dialog").showModal();
   }
+
   async function confirmDelete() {
     const record = state.pendingDelete;
     if (!record) return;
@@ -495,10 +441,7 @@
       byId("delete-dialog").close();
       const gone = Boolean(error) && (error.code === "not_found" || error.code === "invalid_id");
       state.bannerError = { message: gone ? NOT_FOUND_MESSAGE : messageOf(error) };
-      if (!gone) {
-        render();
-        return;
-      }
+      if (!gone) return render();
       if (state.selectedId === record.id) state.selectedId = null;
       load();
     } finally {
@@ -507,6 +450,7 @@
       render();
     }
   }
+
   const toggleOrder = () => { state.order = state.order === "asc" ? "desc" : "asc"; };
   function wire() {
     byId("search").addEventListener("input", runSearch);
@@ -516,25 +460,18 @@
     });
     setFilter("department", "department-filter");
     setFilter("status", "status-filter");
-    byId("sort-field").addEventListener("change", (event) => {
-      state.sort = event.target.value;
-      load();
-    });
+    byId("sort-field").addEventListener("change", (event) => { state.sort = event.target.value; load(); });
     byId("sort-order").addEventListener("click", () => { toggleOrder(); load(); });
     document.querySelectorAll("#employee-table thead button[data-sort]").forEach((button) => {
       button.addEventListener("click", () => {
-        if (state.sort === button.dataset.sort) {
-          toggleOrder();
-        } else {
-          state.sort = button.dataset.sort;
-          state.order = "asc";
-        }
+        const field = button.dataset.sort;
+        if (state.sort === field) toggleOrder(); else { state.sort = field; state.order = "asc"; }
         load();
       });
     });
     byId("add-employee").addEventListener("click", () => openEditor(null));
     byId("detail-close").addEventListener("click", () => {
-      const row = byId("employee-rows").querySelector(`tr[data-id="${state.selectedId}"]`);
+      const row = byId("employee-rows").querySelector(`tr[data-id="${CSS.escape(String(state.selectedId))}"]`);
       state.selectedId = null;
       render();
       if (row) row.querySelector("button").focus();  // back to the View button that opened the panel
@@ -543,11 +480,7 @@
       const record = selectedRecord();
       if (record) openEditor(record);
     });
-    byId("retry").addEventListener("click", () => {
-      state.bannerError = null;
-      render();
-      load();
-    });
+    byId("retry").addEventListener("click", () => { state.bannerError = null; render(); load(); });
     byId("edit-form").addEventListener("submit", (event) => {  // never submits natively
       event.preventDefault();
       submitEditor();
