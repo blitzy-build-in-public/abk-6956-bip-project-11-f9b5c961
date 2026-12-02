@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Employees</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <h1 id="app-title">Employees</h1>
+    <p id="record-count"></p>
+    <button type="button" id="add-employee">Add employee</button>
+    <p id="busy" hidden>Loading…</p>
+  </header>
+  <main>
+    <div class="toolbar" role="group" aria-label="Filter and sort employees">
+      <div class="field">
+        <label for="search">Search</label>
+        <input type="search" id="search" name="search" maxlength="100" autocomplete="off" placeholder="Name, code, email, department or job title">
+      </div>
+      <div class="field">
+        <label for="department-filter">Department</label>
+        <select id="department-filter">
+          <option value="">All departments</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="status-filter">Status</label>
+        <select id="status-filter">
+          <option value="">All statuses</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sort-field">Sort by</label>
+        <select id="sort-field">
+          <option value="id" selected>Id</option>
+          <option value="first_name">First name</option>
+          <option value="last_name">Last name</option>
+          <option value="employee_code">Employee code</option>
+          <option value="email">Email</option>
+          <option value="department">Department</option>
+          <option value="job_title">Job title</option>
+          <option value="salary_cents">Salary</option>
+          <option value="hire_date">Hire date</option>
+          <option value="status">Status</option>
+          <option value="created_at">Created</option>
+          <option value="updated_at">Updated</option>
+        </select>
+      </div>
+      <button type="button" id="sort-order" aria-label="Sort direction: ascending">Ascending</button>
+    </div>
+    <table id="employee-table">
+      <thead>
+        <tr>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="employee_code">Code</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="last_name">Name</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="department">Department</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="job_title">Job title</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="salary_cents">Salary</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="hire_date">Hire date</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-sort="status">Status</button></th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="employee-rows"></tbody>
+    </table>
+
+    <aside id="detail-panel" aria-labelledby="detail-title" hidden>
+      <h2 id="detail-title">Employee</h2>
+      <dl id="detail-body"></dl>
+      <div class="actions">
+        <button type="button" id="detail-edit">Edit</button>
+        <button type="button" id="detail-close">Close</button>
+      </div>
+    </aside>
+  </main>
+
+  <div id="error-banner" role="alert" aria-live="polite" hidden>
+    <span id="error-message"></span>
+    <button type="button" id="retry">Retry</button>
+  </div>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-dialog-title">
+    <h2 id="edit-dialog-title">Add employee</h2>
+    <form id="edit-form" method="dialog" novalidate>
+      <div class="field">
+        <label for="f-employee_code">Employee code <span class="req">(required)</span></label>
+        <input type="text" id="f-employee_code" name="employee_code" maxlength="20" autocomplete="off" required aria-required="true" autofocus>
+        <p class="field-error" id="err-employee_code" data-error-for="employee_code" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-first_name">First name <span class="req">(required)</span></label>
+        <input type="text" id="f-first_name" name="first_name" maxlength="100" autocomplete="off" required aria-required="true">
+        <p class="field-error" id="err-first_name" data-error-for="first_name" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-last_name">Last name <span class="req">(required)</span></label>
+        <input type="text" id="f-last_name" name="last_name" maxlength="100" autocomplete="off" required aria-required="true">
+        <p class="field-error" id="err-last_name" data-error-for="last_name" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-email">Email <span class="req">(required)</span></label>
+        <input type="email" id="f-email" name="email" maxlength="254" autocomplete="email" required aria-required="true">
+        <p class="field-error" id="err-email" data-error-for="email" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-department">Department <span class="req">(required)</span></label>
+        <input type="text" id="f-department" name="department" maxlength="60" autocomplete="off" required aria-required="true">
+        <p class="field-error" id="err-department" data-error-for="department" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-job_title">Job title <span class="req">(required)</span></label>
+        <input type="text" id="f-job_title" name="job_title" maxlength="80" autocomplete="off" required aria-required="true">
+        <p class="field-error" id="err-job_title" data-error-for="job_title" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-salary">Salary <span class="req">(required)</span></label>
+        <input type="text" id="f-salary" name="salary" inputmode="decimal" autocomplete="off" placeholder="1234.56" required aria-required="true">
+        <p class="field-error" id="err-salary" data-error-for="salary" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-hire_date">Hire date <span class="req">(required)</span></label>
+        <input type="date" id="f-hire_date" name="hire_date" required aria-required="true">
+        <p class="field-error" id="err-hire_date" data-error-for="hire_date" hidden></p>
+      </div>
+      <div class="field">
+        <label for="f-status">Status</label>
+        <select id="f-status" name="status">
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+        <p class="field-error" id="err-status" data-error-for="status" hidden></p>
+      </div>
+      <p id="form-message" role="alert" hidden></p>
+      <div class="actions">
+        <button type="submit" id="edit-submit">Save</button>
+        <button type="button" id="edit-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-dialog-title">
+    <h2 id="delete-dialog-title">Delete employee</h2>
+    <p id="delete-dialog-text"></p>
+    <div class="actions">
+      <button type="button" id="delete-confirm">Delete</button>
+      <button type="button" id="delete-cancel" autofocus>Cancel</button>
+    </div>
+  </dialog>
+
+  <div id="toasts" role="status"></div>
+  <div id="announcer" class="sr-only" aria-live="polite"></div>
+</body>
+</html>
