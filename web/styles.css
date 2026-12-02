@@ -174,15 +174,15 @@ dialog {
   width: min(32rem, calc(100vw - var(--space-6)));
   padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-surface); color: var(--color-text);
 }
-/* Flex column so only #edit-form scrolls; [open] keeps the UA's closed-dialog display:none winning. */
-#edit-dialog[open] { display: flex; flex-direction: column; }
+/* Flex column so the header and footer stay put and only #edit-form scrolls; [open] keeps the UA's closed-dialog display:none winning. */
+#edit-dialog[open] { display: flex; flex-direction: column; max-height: calc(100% - var(--space-4)); }
 dialog::backdrop { background-color: var(--color-overlay); }
 dialog .actions { justify-content: flex-end; }
 #delete-dialog { width: min(26rem, calc(100vw - var(--space-6))); }
 #delete-dialog-text { margin: 0 0 var(--space-5); overflow-wrap: break-word; }
-/* Only #edit-form scrolls; the footer sits after it, so Save/Cancel and the message stay visible and cover no field. */
-#edit-form { display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 auto; overflow-y: auto; min-height: 0; scroll-padding-block-end: calc(var(--space-6) * 4); }
-.dialog-footer { display: flex; flex-direction: column; gap: var(--space-2); flex-shrink: 0; padding-block-start: var(--space-2); background-color: var(--color-surface); }
+/* Only #edit-form scrolls; the message is its first child, so it scrolls with the fields and the footer covers no field. */
+#edit-form { display: flex; flex-direction: column; gap: var(--space-2); flex: 1 1 auto; overflow-y: auto; min-height: 0; scroll-padding-block-end: calc(var(--space-6) * 4); }
+.dialog-footer { flex-shrink: 0; padding-block-start: var(--space-1); background-color: var(--color-surface); }
 #edit-form .field > label { font-size: 0.875rem; font-weight: 600; }
 .req { color: var(--color-muted); font-size: 0.8125rem; }
 .field-error { margin: 0; color: var(--color-danger); font-size: 0.8125rem; }
@@ -201,14 +201,14 @@ dialog .actions { justify-content: flex-end; }
   font-weight: 600;
 }
 #delete-confirm:hover:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
-/* A persistent alert above the table and below the toast region, unlike the toasts. */
+/* In flow between the header and the table, so it never covers the header; sticks to the viewport
+   top while the page is scrolled, below the toast region. */
 #error-banner:not([hidden]) {
-  position: fixed;
-  inset-block-start: var(--space-4);
-  inset-inline: var(--space-4);
+  position: sticky;
+  inset-block-start: 0;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--space-3);
-  max-width: 80rem; margin-inline: auto;
+  max-width: 80rem; margin: 0 auto var(--space-4);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-danger);
   border-radius: var(--radius-sm);

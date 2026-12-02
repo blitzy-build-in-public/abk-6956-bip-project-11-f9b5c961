@@ -328,6 +328,7 @@
     const message = byId("form-message");
     message.textContent = state.formError || "";
     message.hidden = !state.formError;
+    if (state.formError) byId("edit-form").scrollTop = 0;  // the message is the form's first child
   }
 
   function readForm() {

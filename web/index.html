@@ -15,6 +15,10 @@
     <button type="button" id="add-employee">Add employee</button>
     <p id="busy" hidden>Loading…</p>
   </header>
+  <div id="error-banner" role="alert" aria-live="polite" hidden>
+    <span id="error-message"></span>
+    <button type="button" id="retry">Retry</button>
+  </div>
   <main>
     <div class="toolbar" role="group" aria-label="Filter and sort employees">
       <div class="field">
@@ -82,14 +86,10 @@
     </aside>
   </main>
 
-  <div id="error-banner" role="alert" aria-live="polite" hidden>
-    <span id="error-message"></span>
-    <button type="button" id="retry">Retry</button>
-  </div>
-
   <dialog id="edit-dialog" aria-labelledby="edit-dialog-title">
     <h2 id="edit-dialog-title">Add employee</h2>
     <form id="edit-form" method="dialog" novalidate>
+      <p id="form-message" role="alert" hidden></p>
       <div class="field">
         <label for="f-employee_code">Employee code <span class="req">(required)</span></label>
         <input type="text" id="f-employee_code" name="employee_code" maxlength="20" autocomplete="off" required aria-required="true" autofocus>
@@ -140,7 +140,6 @@
       </div>
     </form>
     <div class="dialog-footer">
-      <p id="form-message" role="alert" hidden></p>
       <div class="actions">
         <button type="submit" id="edit-submit" form="edit-form">Save</button>
         <button type="button" id="edit-cancel">Cancel</button>
