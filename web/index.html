@@ -54,21 +54,23 @@
       </div>
       <button type="button" id="sort-order" aria-label="Sort direction: ascending">Ascending</button>
     </div>
-    <table id="employee-table">
-      <thead>
-        <tr>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="employee_code">Code</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="last_name">Name</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="department">Department</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="job_title">Job title</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="salary_cents">Salary</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="hire_date">Hire date</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-sort="status">Status</button></th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody id="employee-rows"></tbody>
-    </table>
+    <div class="table-wrap">
+      <table id="employee-table">
+        <thead>
+          <tr>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="employee_code">Code</button></th>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="last_name">Name</button></th>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="department">Department</button></th>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="job_title">Job title</button></th>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="salary_cents">Salary</button></th>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="hire_date">Hire date</button></th>
+            <th scope="col" aria-sort="none"><button type="button" data-sort="status">Status</button></th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="employee-rows"></tbody>
+      </table>
+    </div>
 
     <aside id="detail-panel" aria-labelledby="detail-title" hidden>
       <h2 id="detail-title" tabindex="-1">Employee</h2>
@@ -136,12 +138,14 @@
         </select>
         <p class="field-error" id="err-status" data-error-for="status" hidden></p>
       </div>
+    </form>
+    <div class="dialog-footer">
       <p id="form-message" role="alert" hidden></p>
       <div class="actions">
-        <button type="submit" id="edit-submit">Save</button>
+        <button type="submit" id="edit-submit" form="edit-form">Save</button>
         <button type="button" id="edit-cancel">Cancel</button>
       </div>
-    </form>
+    </div>
   </dialog>
 
   <dialog id="delete-dialog" aria-labelledby="delete-dialog-title">

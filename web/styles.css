@@ -27,6 +27,7 @@
   --z-toast: 20;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+
 *, *::before, *::after { box-sizing: border-box; }
 /* A bare [hidden] loses to any later rule of equal weight: a hideable rule gates on :not([hidden]). */
 [hidden] { display: none; }
@@ -52,8 +53,10 @@ button {
 }
 button:hover:not(:disabled) { background-color: var(--color-bg); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
+button:not(:disabled):active { box-shadow: inset 0 2px 4px var(--color-text); }
 :where(button, input, select, a):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 :where(button, input, select, a):focus:not(:focus-visible) { outline: none; }
+input[type="date"]:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 /* display: none would drop the live region from the accessibility tree: keep it announced. */
 .sr-only {
   position: absolute;
@@ -87,7 +90,7 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
   border-color: var(--color-accent-strong);
   background-color: var(--color-accent-strong);
 }
-#add-employee { margin-inline-start: auto; padding-inline: var(--space-4); border-radius: var(--radius-md); }
+#add-employee { margin-inline-start: auto; }
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -115,22 +118,22 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
   background-color: var(--color-surface);
 }
 .field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--color-danger); }
-#employee-table { width: 100%; border-collapse: collapse; background-color: var(--color-surface); }
-#employee-table th, #employee-table td {
-  padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--color-border);
-  text-align: start;
-  vertical-align: middle;
-  overflow-wrap: break-word;
-}
-#employee-table thead th {
-  background-color: var(--color-bg);
-  border-block-end: 1px solid var(--color-border-strong);
-  color: var(--color-muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
+#employee-table { width: 100%; table-layout: fixed; border-collapse: collapse; background-color: var(--color-surface); }
+.table-wrap { overflow-x: auto; }
+/* The placeholder is this state's only recovery path: hidden stops the user, clip the scrollbox. */
+.table-wrap:has(.empty-row) { overflow-x: hidden; overflow-x: clip; }
+/* Fixed layout takes every column width from this first row, so the geometry holds in the
+   populated, empty and no-match states and no record value can widen the table's box. */
+#employee-table th:nth-child(1) { width: 5.5rem; }
+#employee-table th:nth-child(2) { width: 8.75rem; }
+#employee-table th:nth-child(3) { width: 7.5rem; }
+#employee-table th:nth-child(4) { width: 7.25rem; }
+#employee-table th:nth-child(5) { width: 7.75rem; }
+#employee-table th:nth-child(6) { width: 6.75rem; }
+#employee-table th:nth-child(7) { width: 5.5rem; }
+#employee-table th:nth-child(8) { width: 11.75rem; }
+#employee-table th, #employee-table td { padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--color-border); text-align: start; vertical-align: middle; overflow-wrap: break-word; }
+#employee-table thead th { background-color: var(--color-bg); border-block-end: 1px solid var(--color-border-strong); color: var(--color-muted); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
 #employee-table thead th button[data-sort] {
   display: inline-flex;
   align-items: center;
@@ -145,10 +148,9 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
 #employee-table thead th button[data-sort]:hover { background: none; color: var(--color-text); }
 th[aria-sort="ascending"] button::after { content: "\25B2" / ""; }
 th[aria-sort="descending"] button::after { content: "\25BC" / ""; }
-#employee-table th:nth-child(5), #employee-table td:nth-child(5) {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
+#employee-table th:nth-child(5), #employee-table td:nth-child(5) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A hire date is ten characters, so neither a value nor the header ever needs a second line. */
+#employee-table th:nth-child(6), #employee-table td:nth-child(6) { white-space: nowrap; }
 #employee-rows tr { cursor: pointer; }
 #employee-rows tr:hover { background-color: var(--color-accent-soft); }
 #employee-rows tr.is-selected { background-color: var(--color-accent-soft); }
@@ -178,25 +180,25 @@ th[aria-sort="descending"] button::after { content: "\25BC" / ""; }
 }
 #detail-body {
   display: grid;
-  grid-template-columns: minmax(7rem, 12rem) 1fr;
+  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr);
   gap: var(--space-2) var(--space-4);
   margin: 0 0 var(--space-4);
 }
 #detail-body dt { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
-#detail-body dd { margin: 0; overflow-wrap: break-word; }
+#detail-body dd { margin: 0; overflow-wrap: anywhere; }
 dialog {
   width: min(32rem, calc(100vw - var(--space-6)));
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background-color: var(--color-surface);
-  color: var(--color-text);
+  padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-surface); color: var(--color-text);
 }
+/* Flex column so only #edit-form scrolls; [open] keeps the UA's closed-dialog display:none winning. */
+#edit-dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background-color: var(--color-overlay); }
 dialog .actions { justify-content: flex-end; }
 #delete-dialog { width: min(26rem, calc(100vw - var(--space-6))); }
 #delete-dialog-text { margin: 0 0 var(--space-5); overflow-wrap: break-word; }
-#edit-form { display: grid; gap: var(--space-3); }
+/* Only #edit-form scrolls; the footer sits after it, so Save/Cancel and the message stay visible and cover no field. */
+#edit-form { display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 auto; overflow-y: auto; min-height: 0; scroll-padding-block-end: calc(var(--space-6) * 4); }
+.dialog-footer { display: flex; flex-direction: column; gap: var(--space-2); flex-shrink: 0; padding-block-start: var(--space-2); background-color: var(--color-surface); }
 #edit-form .field > label { font-size: 0.875rem; font-weight: 600; }
 .req { color: var(--color-muted); font-size: 0.8125rem; }
 .field-error { margin: 0; color: var(--color-danger); font-size: 0.8125rem; }
@@ -217,33 +219,22 @@ dialog .actions { justify-content: flex-end; }
 #delete-confirm:hover:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
 /* A persistent alert above the table and below the toast region, unlike the toasts. */
 #error-banner:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  position: fixed;
+  inset-block-start: var(--space-4);
+  inset-inline: var(--space-4);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--space-3);
-  margin-block-start: var(--space-4);
   max-width: 80rem; margin-inline: auto;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-danger);
   border-radius: var(--radius-sm);
   background-color: var(--color-danger-bg);
   color: var(--color-danger);
-  position: relative;
   z-index: var(--z-banner);
   overflow-wrap: break-word;
 }
 #retry { border-color: var(--color-danger); color: var(--color-danger); font-weight: 600; }
-#toasts {
-  position: fixed;
-  inset-block-end: var(--space-4);
-  inset-inline-end: var(--space-4);
-  z-index: var(--z-toast);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  pointer-events: none;
-}
+#toasts { position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4); z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-2); pointer-events: none; }
 .toast {
   max-width: 20rem;
   padding: var(--space-2) var(--space-3);
@@ -255,10 +246,12 @@ dialog .actions { justify-content: flex-end; }
   overflow-wrap: break-word;
 }
 @media (max-width: 44rem) {
-  body { padding: var(--space-4); }
   /* Reserves the header's wrapped height so the count and the busy line cannot move the page below. */
   .app-header { min-height: 4.25rem; }
-  main { overflow-x: auto; }
+  button, input, select { min-height: 2.75rem; min-inline-size: 2.75rem; }
+  body { padding: var(--space-4); }
+  #employee-rows tr.empty-row td { text-align: start; }
+  #employee-rows tr.empty-row td span { display: block; }
   .toolbar .field { flex: 1 1 100%; }
   #detail-body { grid-template-columns: 1fr; gap: var(--space-1); }
 }

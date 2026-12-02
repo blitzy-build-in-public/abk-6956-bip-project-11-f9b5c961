@@ -296,6 +296,9 @@
     renderedEmployees = state.employees;
     const rows = document.createDocumentFragment();  // built offscreen, swapped in once per render
     if (state.employees.length === 0) {
+      // A pan left from a populated list would hide the placeholder's only recovery button.
+      const wrap = document.querySelector(".table-wrap");
+      if (wrap) wrap.scrollLeft = 0;
       rows.append(filtersActive()
         ? emptyRow("No employees match these filters", "Clear filters", clearFilters)
         : emptyRow("No employees yet", "Add your first employee", () => openEditor(null), true));
