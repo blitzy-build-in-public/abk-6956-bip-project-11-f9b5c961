@@ -42,6 +42,28 @@
   // after a fresher one cannot replace the rows the user is now looking at.
   let loadSequence = 0;
 
+  // Held here so a toolbar reset can cancel the request a keystroke scheduled.
+  const runSearch = debounce(() => {
+    state.filters.search = byId("search").value.trim();
+    load();
+  }, SEARCH_DEBOUNCE_MS);
+
+  // The department set the option list was last built from.
+  let departmentSignature = null;
+
+  // A counter, not a flag: a mutation can overlap a pending list load, and the busy
+  // indicator has to stay up until the last of them settles.
+  let requestsInFlight = 0;
+
+  // Identifies the save a response belongs to, so a late answer can neither paint a
+  // closed dialog nor close one a newer save opened.
+  let editorSaveToken = 0;
+
+  function setBusy(delta) {
+    requestsInFlight += delta;
+    state.loading = requestsInFlight > 0;
+  }
+
   const byId = (id) => document.getElementById(id);
   const fieldInput = (name) => byId(`f-${name}`);
   const errorSlot = (name) => byId(`err-${name}`);
@@ -49,13 +71,17 @@
 
   function debounce(fn, ms) {
     let timer = null;
-    return (...args) => {
+    const debounced = (...args) => {
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
         fn(...args);
       }, ms);
     };
+    debounced.cancel = () => { clearTimeout(timer); timer = null; };
+    // True while a keystroke's timer is armed: the field holds text newer than state.
+    debounced.pending = () => timer !== null;
+    return debounced;
   }
 
   function text(value) {
@@ -68,8 +94,8 @@
   }
 
   /**
-   * The one HTTP call site: JSON in, JSON out, and a non-2xx answer becomes a thrown
-   * {code, message, fields} object so every caller handles a single failure shape.
+   * The one HTTP call site: JSON in, JSON out, and a non-2xx answer or a body that does
+   * not parse becomes a thrown {code, message, fields} object, so callers see one shape.
    */
   async function api(method, path, body) {
     const options = { method };
@@ -87,7 +113,7 @@
       return null;
     }
     const payload = await response.json().catch(() => null);
-    if (response.ok) {
+    if (response.ok && payload !== null) {
       return payload;
     }
     const envelope = payload && payload.error ? payload.error : null;
@@ -111,7 +137,7 @@
     loadSequence += 1;
     const sequence = loadSequence;
     const query = buildQuery();
-    state.loading = true;
+    setBusy(1);
     render();
     try {
       const data = (await api("GET", `${API_EMPLOYEES}?${query}`)) || {};
@@ -120,15 +146,22 @@
       state.employees = Array.isArray(data.employees) ? data.employees : [];
       state.departments = Array.isArray(data.departments) ? data.departments : [];
       state.total = typeof data.total === "number" ? data.total : state.employees.length;
-      state.bannerError = null;
+      // A department filter whose last record is gone has no option left to show, so it
+      // is reset here and a fresh query replaces this response.
+      if (state.filters.department && !state.departments.includes(state.filters.department)) {
+        state.filters.department = "";
+        load();
+        return;
+      }
+      // Only a banner a failed load raised is cleared here: the not-found notice a read
+      // or delete request raised has to outlive the reload it triggers.
+      if (state.bannerError && state.bannerError.fromLoad) state.bannerError = null;
     } catch (error) {
       if (sequence !== loadSequence) return;
-      state.bannerError = { message: messageOf(error) };
+      state.bannerError = { message: messageOf(error), fromLoad: true };
     } finally {
-      if (sequence === loadSequence) {
-        state.loading = false;
-        render();
-      }
+      setBusy(-1);
+      if (sequence === loadSequence) render();
     }
   }
 
@@ -172,10 +205,18 @@
     byId("record-count").textContent =
       `${state.total} ${state.total === 1 ? "employee" : "employees"}`;
     const department = byId("department-filter");
-    const options = [newOption("", "All departments")];
-    state.departments.forEach((name) => options.push(newOption(name, name)));
-    department.replaceChildren(...options);
+    // One option list per department set, not per render.
+    const signature = JSON.stringify(state.departments);
+    if (signature !== departmentSignature) {
+      departmentSignature = signature;
+      const options = [newOption("", "All departments")];
+      state.departments.forEach((name) => options.push(newOption(name, name)));
+      department.replaceChildren(...options);
+    }
     department.value = state.filters.department;
+    const search = byId("search");
+    // Never rewrite the field while a keystroke's debounce has not read it yet.
+    if (!runSearch.pending()) search.value = state.filters.search;
     byId("status-filter").value = state.filters.status;
     byId("sort-field").value = state.sort;
     const ascending = state.order === "asc";
@@ -197,22 +238,25 @@
     return node;
   }
 
-  function actionButton(label, onClick) {
+  function actionButton(label, onClick, ariaLabel) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
+    if (ariaLabel) button.setAttribute("aria-label", ariaLabel);
     button.addEventListener("click", onClick);
     return button;
   }
 
-  function emptyRow(message, buttonLabel, onClick) {
+  function emptyRow(message, buttonLabel, onClick, primary) {
     const row = document.createElement("tr");
     row.className = "empty-row";
     const node = document.createElement("td");
     node.colSpan = 8;
     const sentence = document.createElement("span");
     sentence.textContent = message;
-    node.append(sentence, actionButton(buttonLabel, onClick));
+    const button = actionButton(buttonLabel, onClick);
+    if (primary) button.classList.add("primary");
+    node.append(sentence, button);
     row.append(node);
     return row;
   }
@@ -223,8 +267,8 @@
   }
 
   function clearFilters() {
+    runSearch.cancel();
     state.filters = { search: "", department: "", status: "" };
-    byId("search").value = "";
     load();
   }
 
@@ -242,32 +286,39 @@
     );
     const actions = document.createElement("td");
     actions.className = "actions";
+    const employeeCode = text(record.employee_code);
     actions.append(
-      actionButton("View", (event) => { event.stopPropagation(); select(record); }),
-      actionButton("Edit", (event) => { event.stopPropagation(); openEditor(record); }),
-      actionButton("Delete", (event) => { event.stopPropagation(); askDelete(record); }),
+      actionButton("View", (event) => { event.stopPropagation(); select(record); },
+        `View ${employeeCode}`),
+      actionButton("Edit", (event) => { event.stopPropagation(); openEditor(record); },
+        `Edit ${employeeCode}`),
+      actionButton("Delete", (event) => { event.stopPropagation(); askDelete(record); },
+        `Delete ${employeeCode}`),
     );
     row.append(actions);
+    // Row click is a pointer shortcut; the View button is its keyboard path.
     row.addEventListener("click", () => select(record));
     return row;
   }
 
   function renderTable() {
     const body = byId("employee-rows");
-    body.replaceChildren();
     document.querySelectorAll("#employee-table thead th[aria-sort]").forEach((header) => {
       const button = header.querySelector("button[data-sort]");
       const active = Boolean(button) && button.dataset.sort === state.sort;
       const direction = state.order === "asc" ? "ascending" : "descending";
       header.setAttribute("aria-sort", active ? direction : "none");
     });
+    // Rows are built offscreen and swapped in once, per render rather than per row.
+    const rows = document.createDocumentFragment();
     if (state.employees.length === 0) {
-      body.append(filtersActive()
+      rows.append(filtersActive()
         ? emptyRow("No employees match these filters", "Clear filters", clearFilters)
-        : emptyRow("No employees yet", "Add your first employee", () => openEditor(null)));
-      return;
+        : emptyRow("No employees yet", "Add your first employee", () => openEditor(null), true));
+    } else {
+      state.employees.forEach((record) => rows.append(recordRow(record)));
     }
-    state.employees.forEach((record) => body.append(recordRow(record)));
+    body.replaceChildren(rows);
   }
 
   function renderDetail() {
@@ -344,17 +395,22 @@
   function readForm() {
     const form = {};
     EDITOR_FIELDS.forEach((name) => { form[name] = fieldInput(name).value.trim(); });
+    state.form = form;
     return form;
   }
   function openEditor(record) {
     state.editingId = record ? record.id : null;
     state.formError = null;
     byId("edit-dialog-title").textContent = record ? "Edit employee" : "Add employee";
+    const form = {};
+    // salary and status stay outside the loop: the record carries cents, a create starts active.
     EDITOR_FIELDS.forEach((name) => {
-      fieldInput(name).value = record ? text(record[name]) : "";
+      if (name !== "salary" && name !== "status") form[name] = record ? text(record[name]) : "";
     });
-    fieldInput("salary").value = record ? centsToMajor(record.salary_cents) : "";
-    fieldInput("status").value = record ? record.status : "active";
+    form.salary = record ? centsToMajor(record.salary_cents) : "";
+    form.status = record ? text(record.status) : "active";
+    state.form = form;
+    EDITOR_FIELDS.forEach((name) => { fieldInput(name).value = state.form[name]; });
     clearFieldErrors();
     renderFormMessage();
     byId("edit-dialog").showModal();
@@ -376,41 +432,52 @@
     const submit = byId("edit-submit");
     const editingId = state.editingId;
     const creating = editingId === null;
+    const token = ++editorSaveToken;
     submit.disabled = true;
+    setBusy(1);
+    render();
     try {
       const saved = creating
         ? await api("POST", API_EMPLOYEES, form)
         : await api("PUT", recordPath(editingId), form);
       const code = text((saved && saved.employee_code) || form.employee_code);
       const settled = `Employee ${code} ${creating ? "created" : "updated"}`;
-      byId("edit-dialog").close();
+      // A save whose dialog was closed, or that a newer save replaced, must not close or
+      // repaint the dialog on screen now; its toast still reports the write.
+      if (token === editorSaveToken) byId("edit-dialog").close();
       showToast(settled);
       announce(settled);
       load();
     } catch (error) {
+      if (token !== editorSaveToken) {
+        // No form is on screen, so the banner is the only channel the failure has.
+        state.bannerError = { message: messageOf(error) };
+        render();
+        return;
+      }
       handleEditorFailure(error);
     } finally {
       submit.disabled = false;
+      setBusy(-1);
+      render();
     }
   }
   function handleEditorFailure(error) {
+    // A create or update failure always belongs to the form still on screen: the banner
+    // is for list, read and delete requests only.
     const code = error ? error.code : null;
-    if (code === "not_found" || code === "invalid_id") {
-      byId("edit-dialog").close();
-      state.bannerError = { message: NOT_FOUND_MESSAGE };
-      load();
-      return;
-    }
-    // Every other failure belongs to the form still on screen: the dialog keeps its
-    // values, the messages land beside the inputs, and the banner is never raised.
+    const gone = code === "not_found" || code === "invalid_id";
     const fields = (error && error.fields) || {};
     const unmapped = [];
     Object.keys(fields).forEach((name) => {
       if (!showFieldError(name, fields[name])) unmapped.push(fields[name]);
     });
+    const message = gone ? NOT_FOUND_MESSAGE : messageOf(error);
     state.formError = unmapped.length > 0
-      ? `${messageOf(error)}. ${unmapped.join(". ")}` : messageOf(error);
+      ? `${message}. ${unmapped.join(". ")}` : message;
     renderFormMessage();
+    // The record is gone, so the table behind the dialog has to stop showing it.
+    if (gone) load();
   }
   function askDelete(record) {
     state.pendingDelete = record;
@@ -424,6 +491,8 @@
     if (!record) return;
     const confirm = byId("delete-confirm");
     confirm.disabled = true;
+    setBusy(1);
+    render();
     try {
       await api("DELETE", recordPath(record.id));
       byId("delete-dialog").close();
@@ -444,15 +513,13 @@
       load();
     } finally {
       confirm.disabled = false;
+      setBusy(-1);
+      render();
     }
   }
   const toggleOrder = () => { state.order = state.order === "asc" ? "desc" : "asc"; };
   function wire() {
-    const search = byId("search");
-    search.addEventListener("input", debounce(() => {
-      state.filters.search = search.value.trim();
-      load();
-    }, SEARCH_DEBOUNCE_MS));
+    byId("search").addEventListener("input", runSearch);
     const setFilter = (key, id) => byId(id).addEventListener("change", (event) => {
       state.filters[key] = event.target.value;
       load();
@@ -497,7 +564,9 @@
     });
     byId("edit-cancel").addEventListener("click", () => byId("edit-dialog").close());
     byId("edit-dialog").addEventListener("close", () => {
+      editorSaveToken += 1;
       state.editingId = null;
+      state.form = null;
       state.formError = null;
       clearFieldErrors();
       renderFormMessage();

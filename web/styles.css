@@ -1,5 +1,5 @@
-/* Presentation for the employee register. The custom-property block below is the single
-   source of colour, spacing, radius and layer values; every rule here reads from it. */
+/* Presentation for the employee register. Every colour, radius and layer value comes from the
+   custom-property block below; the other lengths are written where each rule uses them. */
 :root {
   --color-bg: #f4f6f9;
   --color-surface: #ffffff;
@@ -33,8 +33,8 @@
 /* Base */
 *, *::before, *::after { box-sizing: border-box; }
 
-/* Some elements below set a display value, so this rule has to outrank them or the
-   hidden attribute the client toggles on them would stop working. */
+/* A bare [hidden] loses to any later rule of equal weight, so it only hides an element that
+   sets no display value: a hideable rule must gate on :not([hidden]), as the banner rule does. */
 [hidden] { display: none; }
 
 body {
@@ -60,6 +60,7 @@ button {
 }
 button:hover:not(:disabled) { background-color: var(--color-bg); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
+button:active:not(:disabled) { background-color: var(--color-border); }
 
 :where(button, input, select, a):focus-visible {
   outline: 2px solid var(--color-accent);
@@ -86,7 +87,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   white-space: nowrap;
   border: 0;
 }
-.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* Header */
 .app-header {
@@ -98,17 +99,19 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 #record-count, #busy { margin: 0; color: var(--color-muted); font-size: 0.875rem; }
 #busy { font-size: 0.8125rem; font-style: italic; }
-#add-employee, #detail-edit, #edit-submit {
+#add-employee, #detail-edit, #edit-submit, .primary {
   border-color: var(--color-accent);
   background-color: var(--color-accent);
   color: var(--color-accent-text);
   font-weight: 600;
 }
 #add-employee:hover:not(:disabled), #detail-edit:hover:not(:disabled),
-#edit-submit:hover:not(:disabled) {
+#edit-submit:hover:not(:disabled), .primary:hover:not(:disabled) {
   border-color: var(--color-accent-strong);
   background-color: var(--color-accent-strong);
 }
+.primary:active:not(:disabled), #add-employee:active:not(:disabled), #detail-edit:active:not(:disabled),
+#edit-submit:active:not(:disabled) { border-color: var(--color-accent-strong); background-color: var(--color-accent-strong); }
 #add-employee { margin-inline-start: auto; padding-inline: var(--space-4); border-radius: var(--radius-md); }
 
 /* Toolbar */
@@ -171,8 +174,8 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   text-transform: inherit;
 }
 #employee-table thead th button[data-sort]:hover { background: none; color: var(--color-text); }
-th[aria-sort="ascending"] button::after { content: "\25B2"; }
-th[aria-sort="descending"] button::after { content: "\25BC"; }
+th[aria-sort="ascending"] button::after { content: "\25B2" / ""; }
+th[aria-sort="descending"] button::after { content: "\25BC" / ""; }
 #employee-table th:nth-child(5), #employee-table td:nth-child(5) {
   text-align: end;
   font-variant-numeric: tabular-nums;
@@ -196,6 +199,8 @@ th[aria-sort="descending"] button::after { content: "\25BC"; }
   border-color: var(--color-border);
   background-color: var(--color-surface);
 }
+#employee-rows td.actions button + button { margin-inline-start: var(--space-2); }
+#employee-rows td.actions button:active:not(:disabled) { border-color: transparent; background-color: var(--color-accent-soft); }
 #employee-rows tr.empty-row, #employee-rows tr.empty-row:hover { cursor: default; background-color: transparent; }
 #employee-rows tr.empty-row td { padding-block: var(--space-6); color: var(--color-muted); text-align: center; }
 #employee-rows tr.empty-row button { margin-inline-start: var(--space-2); }
@@ -218,7 +223,7 @@ th[aria-sort="descending"] button::after { content: "\25BC"; }
 
 /* Dialogs stack in the browser's top layer: no z-index and no overlay element. */
 dialog {
-  width: min(32rem, calc(100vw - 2rem));
+  width: min(32rem, calc(100vw - var(--space-6)));
   padding: var(--space-5);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -228,7 +233,7 @@ dialog {
 }
 dialog::backdrop { background-color: var(--color-overlay); }
 dialog .actions { justify-content: flex-end; }
-#delete-dialog { width: min(26rem, calc(100vw - 2rem)); }
+#delete-dialog { width: min(26rem, calc(100vw - var(--space-6))); }
 #delete-dialog-text { margin: 0 0 var(--space-5); overflow-wrap: break-word; }
 #edit-form { display: grid; gap: var(--space-3); }
 #edit-form .field > label { font-size: 0.875rem; font-weight: 600; }
@@ -249,6 +254,7 @@ dialog .actions { justify-content: flex-end; }
   font-weight: 600;
 }
 #delete-confirm:hover:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
+#delete-confirm:active:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
 /* A persistent alert that stays until Retry or a reload, unlike the transient
    toasts; its layer keeps it above the table and below the toast region. */
 #error-banner:not([hidden]) {
@@ -258,6 +264,7 @@ dialog .actions { justify-content: flex-end; }
   justify-content: space-between;
   gap: var(--space-3);
   margin-block-start: var(--space-4);
+  max-width: 80rem; margin-inline: auto;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-danger);
   border-radius: var(--radius-sm);
