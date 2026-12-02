@@ -10,6 +10,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
+# No confirmed module exposes the address-family constant; socket is stdlib too.
+from socket import AF_INET6
 from urllib.parse import parse_qs, urlsplit
 
 from employees import (
@@ -17,8 +19,7 @@ from employees import (
     MUTABLE_FIELDS, NotFound, SORT_FIELDS, STATUS_VALUES, StorageError,
     UNIQUE_MESSAGES, normalize_and_validate)
 
-# The web assets and the data file resolve from this module's own directory, so the
-# product serves the same files whatever the working directory happens to be.
+# Assets and the data file resolve from this module's directory, whatever the cwd.
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 # Keyed by URL segment; name and type come from the value, never from the request.
@@ -87,8 +88,7 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 
     def __getattr__(self, name):
         """Return the 405 responder for do_* names; else raise AttributeError."""
-        # Undeclared verbs (HEAD, PATCH, OPTIONS, ...) reach the route table here,
-        # so a known path answers 405 with its Allow list instead of a 501.
+        # Undeclared verbs reach the route table, so a known path answers 405, not 501.
         if name.startswith("do_"):
             return self._method_not_allowed
         raise AttributeError(name)
@@ -98,15 +98,22 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         return self._dispatch(self.command)
 
     def log_message(self, format, *args):
-        """Log one sanitised line for a request _dispatch never reached.
-
-        A dispatched request has its line already; a rejected one calls this twice."""
+        """Log one sanitised line for a request _dispatch never reached; the
+        framework calls it twice for one rejection, so only the first lands."""
         if getattr(self, "_dispatched", False):
             return
         if getattr(self, "_rejected", False):
             return
         self._rejected = True
         _stderr(_safe_field(format % args))
+
+    def send_error(self, code, message=None, explain=None):
+        """Answer a parser-level rejection in text, not the HTML page."""
+        reason = message or self.responses.get(code, ("Error",))[0]
+        self.log_error("code %d, message %s", code, reason)
+        self.close_connection = True
+        self._write(code, f"{reason}\n".encode("utf-8"), TEXT_TYPE,
+                    {"Connection": "close"})
 
     def _dispatch(self, method: str):
         """Handle one request, write one response and log one line for it."""
@@ -344,6 +351,11 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         return self._send_json(status, {"error": error}, extra_headers)
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    """Threaded server whose accept backlog holds a browser's parallel sockets."""
+    request_queue_size = 128
+
+
 def parse_args(argv=None):
     """Parse the two flags that decide where the server binds."""
     parser = argparse.ArgumentParser(description="Local employee register")
@@ -353,16 +365,16 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    """Reject a host other than an IPv4 loopback, load the data, then serve."""
+    """Reject a host that is not a loopback literal, load the data, then serve."""
     args = parse_args(argv)
-    # The socket is AF_INET, so only an IPv4 loopback literal can be served: an
-    # IPv6 literal would pass the loopback test and then fail to bind.
+    # A literal IPv4 or IPv6 loopback is served; an IPv4-mapped form exits 2 as well.
     try:
         address = ip_address(args.host)
     except ValueError:  # not a literal address, so certainly not loopback
         address = None
-    if address is None or not address.is_loopback or address.version != 4:
-        _stderr(f"--host must be a loopback IPv4 address, not {args.host!r}")
+    if (address is None or not address.is_loopback
+            or getattr(address, "ipv4_mapped", None)):
+        _stderr(f"--host must be a loopback address, not {args.host!r}")
         raise SystemExit(2)
     store = EmployeeStore(DEFAULT_DATA_FILE)
     try:
@@ -371,16 +383,22 @@ def main(argv=None):
         _stderr(str(exc))
         raise SystemExit(1)
     EmployeeHandler.store = store
+    if address.version == 6:  # the accepted literal decides the stack to bind
+        LoopbackServer.address_family = AF_INET6
     try:
-        server = ThreadingHTTPServer((args.host, args.port), EmployeeHandler)
+        server = LoopbackServer((args.host, args.port), EmployeeHandler)
     except (OSError, OverflowError) as exc:  # in use, not permitted, bad port
         _stderr(f"cannot listen on {args.host}:{args.port} ({exc})")
         raise SystemExit(1)
     with server:
-        host, port = server.server_address
+        host, port = server.server_address[:2]
+        host = f"[{host}]" if address.version == 6 else host
         base_url = f"http://{host}:{port}/"
         print(f"Employee register serving at {base_url}", flush=True)
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            _stderr("Employee register stopped")
 
 
 if __name__ == "__main__":

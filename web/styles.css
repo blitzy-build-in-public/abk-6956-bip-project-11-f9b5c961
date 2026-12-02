@@ -1,5 +1,4 @@
-/* Presentation for the employee register. Every colour, radius and layer value comes from the
-   custom-property block below; the other lengths are written where each rule uses them. */
+/* Every colour, radius and layer value comes from the :root block; lengths sit where used. */
 :root {
   --color-bg: #f4f6f9;
   --color-surface: #ffffff;
@@ -28,13 +27,9 @@
   --z-toast: 20;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-
 *, *::before, *::after { box-sizing: border-box; }
-
-/* A bare [hidden] loses to any later rule of equal weight, so it only hides an element that
-   sets no display value: a hideable rule must gate on :not([hidden]), as the banner rule does. */
+/* A bare [hidden] loses to any later rule of equal weight: a hideable rule gates on :not([hidden]). */
 [hidden] { display: none; }
-
 body {
   margin: 0;
   padding: var(--space-5);
@@ -48,7 +43,6 @@ header, main { max-width: 80rem; margin-inline: auto; }
 h1 { margin: 0; font-size: 1.375rem; line-height: 1.25; }
 h2 { margin: 0 0 var(--space-4); font-size: 1.0625rem; line-height: 1.25; }
 button, input, select { font: inherit; color: inherit; }
-
 button {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-strong);
@@ -58,15 +52,12 @@ button {
 }
 button:hover:not(:disabled) { background-color: var(--color-bg); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
-
 :where(button, input, select, a):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 :where(button, input, select, a):focus:not(:focus-visible) { outline: none; }
-
-/* Keeps the live region announced while invisible: display: none would drop it from
-   the accessibility tree and silence every status message. */
+/* display: none would drop the live region from the accessibility tree: keep it announced. */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -79,7 +70,6 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   border: 0;
 }
 dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-
 .app-header {
   display: flex;
   flex-wrap: wrap;
@@ -101,7 +91,6 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
   background-color: var(--color-accent-strong);
 }
 #add-employee { margin-inline-start: auto; padding-inline: var(--space-4); border-radius: var(--radius-md); }
-
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -129,7 +118,6 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
   background-color: var(--color-surface);
 }
 .field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--color-danger); }
-
 #employee-table { width: 100%; border-collapse: collapse; background-color: var(--color-surface); }
 #employee-table th, #employee-table td {
   padding: var(--space-2) var(--space-3);
@@ -146,8 +134,6 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
   font-weight: 700;
   text-transform: uppercase;
 }
-/* The sort control is a text button so the column still reads as a heading, and the
-   direction glyph is decoration this sheet adds, never record data. */
 #employee-table thead th button[data-sort] {
   display: inline-flex;
   align-items: center;
@@ -173,7 +159,6 @@ th[aria-sort="descending"] button::after { content: "\25BC" / ""; }
 #employee-rows tr:last-child td { border-block-end: 0; }
 #employee-rows[aria-busy="true"] { opacity: 0.6; }
 #employee-rows td.actions { white-space: nowrap; text-align: end; }
-/* Text buttons separated by their own padding: the cell needs no wrapper element. */
 #employee-rows td.actions button {
   padding: var(--space-1) var(--space-2);
   border-color: transparent;
@@ -204,8 +189,6 @@ th[aria-sort="descending"] button::after { content: "\25BC" / ""; }
 }
 #detail-body dt { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
 #detail-body dd { margin: 0; overflow-wrap: break-word; }
-
-/* Dialogs stack in the browser's top layer: no z-index and no overlay element. */
 dialog {
   width: min(32rem, calc(100vw - var(--space-6)));
   padding: var(--space-5);
@@ -237,8 +220,7 @@ dialog .actions { justify-content: flex-end; }
   font-weight: 600;
 }
 #delete-confirm:hover:not(:disabled) { border-color: var(--color-danger-strong); background-color: var(--color-danger-strong); }
-/* A persistent alert that stays until Retry or a reload, unlike the transient
-   toasts; its layer keeps it above the table and below the toast region. */
+/* A persistent alert above the table and below the toast region, unlike the toasts. */
 #error-banner:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -283,4 +265,3 @@ dialog .actions { justify-content: flex-end; }
   .toolbar .field { flex: 1 1 100%; }
   #detail-body { grid-template-columns: 1fr; gap: var(--space-1); }
 }
-
