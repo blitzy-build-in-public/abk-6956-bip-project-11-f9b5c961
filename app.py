@@ -1,6 +1,7 @@
 """Transport tier: the HTTP surface of the local employee register.
 
-Each request maps to one route handler and one store call; failures go via _fail."""
+API route handlers reach the store; an envelope failure goes via _fail, while the
+plain-text 404 and the parser-level rejection answer as plain text."""
 
 import argparse
 import json
@@ -10,7 +11,6 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
-# No confirmed module exposes the address-family constant; socket is stdlib too.
 from socket import AF_INET6
 from urllib.parse import parse_qs, urlsplit
 
@@ -63,6 +63,10 @@ def _safe_field(text: str) -> str:
 
 class EmployeeHandler(BaseHTTPRequestHandler):
     """Frames each request, dispatches it, and writes exactly one response."""
+
+    server_version = "EmployeeRegister"
+    sys_version = ""
+    timeout = 30  # a silent socket is closed, so a stalled body costs no thread
 
     # Assigned once at startup and shared by every handler thread.
     store = None
@@ -117,6 +121,9 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str):
         """Handle one request, write one response and log one line for it."""
+        if not self.request_version.startswith("HTTP/1."):
+            self.request_version = "HTTP/1.0"  # so the refusal carries its headers
+            return self.send_error(400, "Bad request version")
         self._dispatched = True
         started = datetime.now()
         self._sent_status = None
@@ -269,7 +276,10 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         return None
 
     def _read_json_body(self):
-        """Return the parsed request object, or None once the failure is written."""
+        """Return the parsed request object, or None once answered or stalled."""
+        media = (self.headers.get("Content-Type") or "").split(";")[0]
+        if media.strip().lower() != "application/json":
+            return self._invalid_body()
         lengths = self.headers.get_all("Content-Length") or []
         if (self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1
                 or not lengths[0].isascii() or not lengths[0].isdigit()):
@@ -281,18 +291,22 @@ class EmployeeHandler(BaseHTTPRequestHandler):
             declared = MAX_BODY + 1
         else:
             declared = int(digits or "0")
-        if declared > MAX_BODY:
-            self._discard(declared)
-            self.close_connection = True  # the response says close, so close.
-            self._fail(413, "payload_too_large", "Request body is too large",
-                       extra_headers={"Connection": "close"})
+        try:
+            if declared > MAX_BODY:
+                self._discard(declared)
+                self.close_connection = True  # the response says close, so close.
+                self._fail(413, "payload_too_large", "Request body is too large",
+                           extra_headers={"Connection": "close"})
+                return None
+            raw = self.rfile.read(declared)
+        except OSError:  # a stalled or vanished client: nothing left to answer
+            self.close_connection = True
             return None
-        raw = self.rfile.read(declared)
         if len(raw) != declared:
             return self._invalid_body()
         try:
             payload = json.loads(raw.decode("utf-8"))
-        except ValueError:  # not UTF-8, or not JSON
+        except (ValueError, RecursionError):  # not UTF-8, JSON, or nested too deeply
             return self._invalid_body()
         if not isinstance(payload, dict):
             return self._invalid_body()
