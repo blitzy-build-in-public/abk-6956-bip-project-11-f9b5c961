@@ -139,8 +139,7 @@ def _cents_from_decimal(text: str) -> int:
 
 def _parse_salary(value) -> int:
     """Return integer cents for a major-unit salary; ValueError carries the message.
-
-    A number is parsed from its shortest round-trip decimal string, never as float."""
+    An int scales by 100, a float parses repr's digits, a str must match SALARY_RE."""
     if isinstance(value, bool):
         raise ValueError(MSG_SALARY_FORMAT)
     if isinstance(value, int):
@@ -236,9 +235,8 @@ def _check_unknown_keys(payload, errors) -> None:
 
 
 def normalize_and_validate(payload: dict, existing_records, current_record):
-    """Validate one create or update payload, collecting every failure at once.
-
-    Returns ``(fields, errors)``, one populated; ``current_record`` is excluded."""
+    """Validate one create or update payload and return ``(fields, errors)``.
+    Every failure is collected at once; ``current_record`` is excluded."""
     errors: dict[str, str] = {}
 
     code = _text_value(payload, "employee_code", "Employee code", CODE_MAX, errors,
@@ -390,7 +388,8 @@ def _validate_document(document, data_file: Path) -> tuple[dict, int]:
 
 
 class EmployeeStore:
-    """The single durable owner of employee records over one JSON document."""
+    """The single durable owner of employee records over one JSON document.
+    The document is written before memory is replaced, inside the one lock."""
 
     def __init__(self, data_file: Path) -> None:
         """Start empty; the path is the durable document the store persists."""
@@ -400,13 +399,14 @@ class EmployeeStore:
         self._lock = threading.RLock()
 
     def load(self) -> None:
-        """Create an empty document on first start, else load and validate the file."""
+        """Create an empty document on first start, else load and validate the file.
+        Raises StorageError when the file cannot be read, created or validated."""
         with self._lock:
             if self._data_file.exists():
                 self._records, self._next_id = self._read_document()
                 return
             try:
-                self._data_file.parent.mkdir(parents=True, exist_ok=True)
+                self._data_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             except OSError as exc:
                 raise StorageError(
                     f"{self._data_file}: cannot be created ({exc})") from exc
@@ -432,7 +432,10 @@ class EmployeeStore:
         Any failure unlinks the temp name and raises StorageError; no sort_keys."""
         tmp = self._data_file.with_name(self._data_file.name + ".tmp")
         try:
-            with open(tmp, "w", encoding="utf-8") as handle:
+            tmp.unlink(missing_ok=True)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                         | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(document, handle, ensure_ascii=True, indent=2)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -447,7 +450,6 @@ class EmployeeStore:
     def list(self, search=None, department=None, status=None, sort="id",
              order="asc") -> dict:
         """Return matching records, the match count and the department set.
-
         Filters apply in memory, and the records are shallow copies, never shared."""
         with self._lock:
             departments = sorted({r["department"] for r in self._records.values()})
@@ -483,7 +485,7 @@ class EmployeeStore:
             raise Duplicate(taken)
 
     def create(self, fields: dict) -> dict:
-        """Persist one new record and return a copy; raise Duplicate when taken."""
+        """Persist a new record and return a copy; raises Duplicate or StorageError."""
         with self._lock:
             self._raise_if_taken(fields, None)
             new_id = self._next_id
@@ -496,9 +498,8 @@ class EmployeeStore:
             return dict(records[new_id])
 
     def update(self, employee_id: int, fields: dict) -> dict:
-        """Replace every mutable field of a record and persist it.
-
-        Raises NotFound or Duplicate; id and created_at are kept, the return a copy."""
+        """Replace every mutable field of a record, persist it and return a copy.
+        Raises NotFound, Duplicate or StorageError; id and created_at are kept."""
         with self._lock:
             current = self._records.get(employee_id)
             if current is None:
@@ -512,7 +513,7 @@ class EmployeeStore:
             return dict(records[employee_id])
 
     def delete(self, employee_id: int) -> None:
-        """Remove a record and persist the removal; raise NotFound when absent."""
+        """Remove a record and persist it; raises NotFound or StorageError."""
         with self._lock:
             if employee_id not in self._records:
                 raise NotFound(f"No employee with id {employee_id}")
