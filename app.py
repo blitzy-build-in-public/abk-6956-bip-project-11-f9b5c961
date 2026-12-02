@@ -152,7 +152,7 @@ class EmployeeHandler(BaseHTTPRequestHandler):
 
     def _list(self, query: dict):
         """Answer the filtered, sorted collection, validating the query first."""
-        # A repeated parameter's first occurrence wins; a blank value means unset.
+        # First of a repeated parameter wins; a blank search or department is unset.
         search = (query.get("search") or [""])[0]
         department = (query.get("department") or [""])[0]
         status = (query.get("status") or [""])[0]
@@ -160,7 +160,7 @@ class EmployeeHandler(BaseHTTPRequestHandler):
         order = (query.get("order") or ["asc"])[0]
         if (len(search) > SEARCH_MAX or sort not in SORT_FIELDS
                 or order not in ORDER_VALUES
-                or (status and status not in STATUS_VALUES)):
+                or ("status" in query and status not in STATUS_VALUES)):
             return self._fail(400, "invalid_parameter", "Invalid query parameter")
         return self._send_json(200, self.store.list(
             search=search or None, department=department or None,
