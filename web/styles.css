@@ -120,7 +120,7 @@ dialog .actions, #detail-panel .actions { display: flex; flex-wrap: wrap; gap: v
 .field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--color-danger); }
 #employee-table { width: 100%; table-layout: fixed; border-collapse: collapse; background-color: var(--color-surface); }
 .table-wrap { overflow-x: auto; }
-/* The placeholder is this state's only recovery path: hidden stops the user, clip the scrollbox. */
+/* The placeholder is this state's only recovery path: hidden is the fallback for engines without clip; clip removes the scrollport, so the row cannot be panned off its button. */
 .table-wrap:has(.empty-row) { overflow-x: hidden; overflow-x: clip; }
 /* Fixed layout takes every column width from this first row, so the geometry holds in the
    populated, empty and no-match states and no record value can widen the table's box. */
